@@ -287,7 +287,6 @@ FLAG_FOLLOWING_NPC = 0x4
 FLAG_FOLLOWING_PLAYER = 0x8
 NOT_FOLLOWING = -1          # the following index when the entity follows nothing
 
-
 # --- Game states -------------------------------------------------------------
 
 STATE_LOGIN = 10

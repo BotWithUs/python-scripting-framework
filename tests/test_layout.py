@@ -30,7 +30,6 @@ def test_fixture_is_the_v26_producer_header():
     assert _FIXTURE["header_blob"] == "b9f81f3dbfcca5b8d4ee02d937081cd06b30a559"
 
 
-
 def test_version_and_magic():
     assert L.PROTOCOL_VERSION == _FIXTURE["protocol_version"]
     assert L.SNAPSHOT_MAGIC == 0x5354584E
@@ -56,7 +55,6 @@ def test_name_flag_and_capacity_match_the_producer_header():
     assert L.FLAG_NAME_TRUNCATED == _PRODUCER["FLAG_NAME_TRUNCATED"]
     assert L.FLAG_FOLLOWING_NPC == _PRODUCER["FLAG_FOLLOWING_NPC"]
     assert L.FLAG_FOLLOWING_PLAYER == _PRODUCER["FLAG_FOLLOWING_PLAYER"]
-
 
 
 def _v25_snapshot_chain() -> dict[str, int]:

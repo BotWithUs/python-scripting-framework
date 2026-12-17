@@ -1,8 +1,8 @@
 # layout_dump: the producer's snapshot layout as a test fixture
 
 `dump_layout.cpp` includes NXTLibrary's own `src/ipc/SharedLayout.h` and prints every snapshot
-offset, row field offset, row size and v24 name/flag and v26 follow-kind flag constant as JSON, under the names
-`src/botwithus/core/layout.py` uses. Each number comes from `offsetof` / `sizeof` against the
+offset, row field offset, row size, v24 name/flag constant and v26 follow-kind flag as JSON,
+under the names `src/botwithus/core/layout.py` uses. Each number comes from `offsetof` / `sizeof` against the
 producer header, so none of them is typed by hand.
 
 Its output is committed as `tests/fixtures/shared_layout.json`. `tests/test_layout.py` checks

@@ -223,7 +223,6 @@ class SnapshotView:
                 following_type=_following_type(_u8(b, o + L.PL_FLAGS),
                                                _i32(b, o + L.PL_FOLLOWING_INDEX)),
             ))
-
         return out
 
     def locations(self) -> list[T.LocationEntry]:
