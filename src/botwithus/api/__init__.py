@@ -151,8 +151,9 @@ if TYPE_CHECKING:
     from .dialog import ChatPage, ConfirmItemDestruction
     from .events import InventoryChanged, SkillChanged
     from ..core.ctl import StopRequested, stop_requested
-    from ..core.native import NativeUnavailable, PathError, Route, WalkOptionsUnsupported
-    from ..core.walk import Area, RouteLink
+    from ..core.native import (NativeUnavailable, NotInGameError, PathError, Route,
+                               WalkOptionsUnsupported)
+    from ..core.walk import Area, RouteLink, WalkReason
     from ..core.rpc import MalformedReply, RpcError
 
 # Each re-exported name and the module it lives in, relative to this package. Loaded on
@@ -199,7 +200,7 @@ _EXPORTS: dict[str, str] = {
         "MapElement",
     ), ".worldmap"),
     **dict.fromkeys((
-        "Area", "RouteLink",
+        "Area", "RouteLink", "WalkReason",
     ), "..core.walk"),
     **dict.fromkeys((
         "InventoryContainer", "InventoryView", "backpack", "bank", "equipment",
@@ -239,7 +240,7 @@ _EXPORTS: dict[str, str] = {
         "VarbitRead", "VarpRead", "VarpState",
     ), ".variables"),
     **dict.fromkeys((
-        "NativeUnavailable", "PathError", "Route", "WalkOptionsUnsupported",
+        "NativeUnavailable", "NotInGameError", "PathError", "Route", "WalkOptionsUnsupported",
     ), "..core.native"),
     **dict.fromkeys((
         "StopRequested", "stop_requested",
@@ -308,7 +309,7 @@ __all__ = [
     "Child", "ComponentRef", "GeOffer", "HopResult", "Projection", "ScreenPoint", "SetWorldResult", "TargetMode", "Viewport", "World", "WorldList",
     "Skill", "Direction", "VarpState", "VarpRead", "VarbitRead",
     "InputDialog", "InputDialogError", "InputRejected",
-    "SceneWalker", "Area", "Route", "RouteLink",
+    "SceneWalker", "Area", "Route", "RouteLink", "WalkReason",
     # cache definitions (botwithus.api.definitions) and the world map
     # (botwithus.api.worldmap: elements, nearest)
     "Definitions", "item_name", "ItemDef", "NpcDef", "LocDef", "Param",
@@ -328,7 +329,7 @@ __all__ = [
     "UiEntry", "UiEntryRead",
     # errors
     "RpcError", "MalformedReply", "ActionsRefused", "ActionOutcomeUnknown",
-    "PathError", "WalkOptionsUnsupported", "NativeUnavailable", "StopRequested",
+    "PathError", "NotInGameError", "WalkOptionsUnsupported", "NativeUnavailable", "StopRequested",
     # J1-J3 composition APIs
     "delay_until", "delay_while", "delay_until_ticks", "delay_ticks", "Stopwatch", "Timer",
     "format_duration", "per_hour", "XpTable", "XpTracker", "GamevalIndex", "GamevalNotFound",
