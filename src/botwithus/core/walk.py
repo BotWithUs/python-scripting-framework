@@ -19,6 +19,7 @@ here so a script can name them without the native module (tests, type checking).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import IntEnum
 from typing import Any
 
 from ..api.snapshot_types import Tile
@@ -30,6 +31,54 @@ WALK_FAILED = 2
 WALK_CANCELLED = 3
 WALK_TIMED_OUT = 4
 WALK_ERROR = 5
+
+
+class WalkReason(IntEnum):
+    """Why a walk ended (``bwu_host_surface.h`` ``BWU_WALK_REASON_*``): one value per outcome a
+    caller handles differently, judged by the host, so no caller parses ``error``.
+
+    The transition reasons name ``WalkResult.fail_transition``: NOT_FOUND when the host never
+    found its loc or NPC (every attempt issued nothing), NO_EFFECT when it issued the click or
+    chain and the walker still failed it, NOT_STARTED when it failed before any host callback.
+    STUCK is a walk step that stopped progressing with the re-plan budget spent, or a plan that
+    ran out short of the goal; REPLAN_NO_ROUTE a re-plan from where the player stood that found
+    nothing. UNAVAILABLE is worldwalker failing to load, WALKER_ERROR the walker refusing the
+    call itself (e.g. an excluded index out of range); ``error`` carries the text for both.
+    UNKNOWN is a newer host's value this framework does not know."""
+
+    UNKNOWN = -1
+    RUNNING = 0
+    ARRIVED = 1
+    NO_ROUTE = 2
+    TRANSITION_NOT_FOUND = 3
+    TRANSITION_NO_EFFECT = 4
+    TRANSITION_NOT_STARTED = 5
+    STUCK = 6
+    REPLAN_NO_ROUTE = 7
+    CANCELLED = 8
+    TIMED_OUT = 9
+    UNAVAILABLE = 10
+    CALLBACK_ERROR = 11
+    WALKER_ERROR = 12
+
+    @property
+    def is_transition_failure(self) -> bool:
+        """The walk failed on transition ``fail_transition`` (exclude it and walk again)."""
+        return self in _TRANSITION_REASONS
+
+    @classmethod
+    def from_native(cls, value: Any) -> "WalkReason | None":
+        """The host's value, or None from a host that predates walk reasons."""
+        if value is None:
+            return None
+        try:
+            return cls(int(value))
+        except ValueError:
+            return cls.UNKNOWN
+
+
+_TRANSITION_REASONS = frozenset({WalkReason.TRANSITION_NOT_FOUND, WalkReason.TRANSITION_NO_EFFECT,
+                                 WalkReason.TRANSITION_NOT_STARTED})
 
 # BwuWalkEvent.kind (WorldWalker WW_EVENT_*)
 WALK_EV_STEP_ADVANCED = 0
@@ -246,6 +295,9 @@ class WalkResult:
     transitions: tuple[WalkTransition, ...] = ()
     # How many the walk attempted, past WALK_MAX_TRANSITIONS included; 0 when not reported.
     transitions_attempted: int = 0
+    # Why the walk ended (RUNNING while it runs); None from a host that predates walk reasons
+    # (NativeHost.has_walk_reason).
+    reason: WalkReason | None = None
 
     @property
     def is_running(self) -> bool:
@@ -275,7 +327,8 @@ class WalkResult:
                    int(d["fail_step"]), int(d["fail_transition"]), int(d["replans"]),
                    int(d["event_count"]), int(d["events_dropped"]), int(d["elapsed_ms"]),
                    WalkTransition.from_native(d["transition"]), str(d["error"]), events,
-                   txs, int(d.get("transitions_attempted", 0)))
+                   txs, int(d.get("transitions_attempted", 0)),
+                   WalkReason.from_native(d.get("reason")))
 
 
 # --- avoid areas and route links (native ABI 7, WorldWalker #44) -----------------------------

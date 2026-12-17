@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **`WalkResult.reason`: why a walk ended** (native-scripting-host `bwu_walk_reason`; detected
+  by `NativeHost.has_walk_reason`, not the ABI version). It is a `WalkReason` (`ARRIVED`,
+  `NO_ROUTE`, `TRANSITION_NOT_FOUND`, `TRANSITION_NO_EFFECT`, `TRANSITION_NOT_STARTED`, `STUCK`,
+  `REPLAN_NO_ROUTE`, `CANCELLED`, `TIMED_OUT`, `UNAVAILABLE`, `CALLBACK_ERROR`, `WALKER_ERROR`,
+  `RUNNING`) from `walk_ex` / `walk_status` / `walk_wait`. It is None from an older bwu_host,
+  and `UNKNOWN` for a value from a newer one. `WalkReason.is_transition_failure` says the walk
+  failed on `fail_transition`. `walk()` still returns a bool.
+- **`NotInGameError`**, a `PathError` subclass: the host refused to plan or walk because there
+  is no local player or tile yet. Before, only its message told it apart. Existing
+  `except PathError` handlers still catch it.
+
 ## 1.1.0 — 2026-11-21
 
 - **Docs: unsubscribing drops events still queued (no code change).** The README and the
