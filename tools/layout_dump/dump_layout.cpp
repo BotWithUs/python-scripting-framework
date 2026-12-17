@@ -70,7 +70,6 @@ namespace
         Emit("FLAG_FOLLOWING_PLAYER", kFlagFollowingPlayer);
     }
 
-
     void EmitLocalPlayer()
     {
         ROW("LP_SERVER_INDEX", LocalPlayer, serverIndex); ROW("LP_COMBAT_LEVEL", LocalPlayer, combatLevel);

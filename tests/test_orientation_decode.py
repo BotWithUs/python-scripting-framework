@@ -48,7 +48,6 @@ def test_player_rows_decode_facing_with_read_back_tolerance():
 
 
 def test_self_decodes_facing_at_its_v26_offset():
-
     buf = bytearray(build_snapshot())
     _u16(buf, SELF + SELF_ORIENTATION, 4096)
 

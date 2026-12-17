@@ -48,7 +48,6 @@ def _pack_self(buf, *, server_index, tile, combat=0, moving=0, following=0, anim
     struct.pack_into("<iihhbBHiihbBii", buf, SELF, server_index, combat, tile[0], tile[1],
                      tile[2], moving, orientation, animation, stance, target[0], target[1],
                      member, spot_anim, following)
-
     struct.pack_into("<I", buf, SELF + 36, len(skills))
     for i, skill in enumerate(skills):
         struct.pack_into("<iiii", buf, SELF + 40 + i * 16, *skill)

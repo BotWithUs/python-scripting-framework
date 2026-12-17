@@ -234,7 +234,6 @@ class PlayerEntry:
     @property
     def tile(self) -> Tile:
         """The visual tile, where the player is drawn. See ``server_tile``."""
-
         return Tile(self.tile_x, self.tile_y, self.plane)
 
     @property
