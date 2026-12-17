@@ -38,11 +38,14 @@ class WalkReason(IntEnum):
     caller handles differently, judged by the host, so no caller parses ``error``.
 
     The transition reasons name ``WalkResult.fail_transition``: NOT_FOUND when the host never
-    found its loc or NPC (every attempt issued nothing), NO_EFFECT when it issued the click or
-    chain and the walker still failed it, NOT_STARTED when it failed before any host callback.
-    STUCK is a walk step that stopped progressing with the re-plan budget spent, or a plan that
-    ran out short of the goal; REPLAN_NO_ROUTE a re-plan from where the player stood that found
-    nothing. UNAVAILABLE is worldwalker failing to load, WALKER_ERROR the walker refusing the
+    found its loc or NPC (every attempt issued nothing; after a range click that did not start,
+    the attempts from the approach tile), NO_EFFECT when it issued the click or chain and the
+    walker still failed it, NOT_STARTED when it failed before any host callback. STUCK is a walk
+    step that stopped progressing with the re-plan budget spent, a plan that ran out short of
+    the goal, or the walk to a transition's approach tile stalling (``fail_transition`` is then
+    set, but the transition was never reached); REPLAN_NO_ROUTE a re-plan from where the player
+    stood that found nothing (rarely, re-plans spent right after the last one: the host's view
+    of the walker's events cannot tell those apart). UNAVAILABLE is worldwalker failing to load, WALKER_ERROR the walker refusing the
     call itself (e.g. an excluded index out of range); ``error`` carries the text for both.
     UNKNOWN is a newer host's value this framework does not know."""
 
@@ -258,7 +261,7 @@ class WalkTransition:
     tile: Tile              # OBJECT: interact origin; NPC: search centre
     option_index: int       # 0-based; -1 n/a
     interact_attempts: int
-    interact_issued: int    # 0 with attempts > 0: the loc was not found
+    interact_issued: int    # 0 with attempts > 0: the loc or NPC was not found
     chain_count: int        # total seen; ``chain`` keeps the first WALK_MAX_CHAIN
     chain: tuple[WalkChainStep, ...]
     # The walker's record for transition_index; None for -1, no such transition, or a host /
