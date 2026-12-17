@@ -153,6 +153,12 @@ class ActionRefused(GameEvent):
 
 @dataclass(frozen=True, slots=True)
 class BreakStarted(GameEvent):
+    """A break began: today only a script's ``schedule_break`` starts one.
+
+    ``duration_seconds`` is the scheduled length in whole seconds (the agent's milliseconds
+    divided by 1000, truncated). ``fatigue`` and ``risk`` are reserved: the agent has no
+    fatigue or risk model and always sends 0.0 for both, so do not read meaning into them. If
+    a future agent fills them, it will document their range and meaning then."""
     duration_seconds: int
     fatigue: float
     risk: float
