@@ -1,4 +1,4 @@
-"""Wire-contract mirror of the NXT agent's shared-memory layout (protocol v25).
+"""Wire-contract mirror of the NXT agent's shared-memory layout (protocol v26).
 
 This module is the Python side of the cross-process contract. Every constant here
 mirrors ``NXTLibrary/src/ipc/SharedLayout.h`` and ``Events.h`` and must move in
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 # --- Versioning & discovery --------------------------------------------------
 
-PROTOCOL_VERSION = 25
+PROTOCOL_VERSION = 26
 """Gates the snapshot/event shared-memory layout only. Refuse to bind on mismatch.
 The named-pipe RPC surface is additive and NOT gated by this."""
 
@@ -43,7 +43,11 @@ HDR_RING_SIZE = 32      # u32
 HDR_FRONT_IDX = 36      # i32 (0 or 1)
 HDR_TARGET_PID = 40     # u64
 
-# --- Snapshot (protocol v25). Offsets from the start of a snapshot buffer. ---
+# --- Snapshot (protocol v26). Offsets from the start of a snapshot buffer. ---
+# v26 changed no size and no snapshot offset. Inside each entity row orientation moved forward
+# into the old i16 followingIndex slot, and followingIndex became an i32 in the old orientation
+# slot plus the pad after it (an NPC index can be up to 65535, which the i16 wrapped negative).
+# Two new flag bits say what the follow target is: FLAG_FOLLOWING_NPC / FLAG_FOLLOWING_PLAYER.
 # v25 grew LocalPlayer 560 -> 568 and PlayerEntry 48 -> 56 (the server tile): npcs[] and players[]
 # moved +8, and everything from locationCount on +16392.
 # A frame is SNAPSHOT_SIZE bytes, but the mapping's slots are padded past it (469248 at v25). This
@@ -128,15 +132,15 @@ LP_COMBAT_LEVEL = 4      # i32
 LP_TILE_X = 8            # i16
 LP_TILE_Y = 10           # i16
 LP_PLANE = 12            # i8
-LP_FLAGS = 13            # u8 (bit 0 = moving)
-LP_FOLLOWING_INDEX = 14  # i16
+LP_FLAGS = 13            # u8 (bit 0 = moving; bits 2/3 = follow target kind, v26)
+LP_ORIENTATION = 14      # u16 (v26; +32 v21..v25) -- 0xFFFF unknown, and 0xFFFF out of world too
 LP_ANIMATION_ID = 16     # i32
 LP_STANCE_ID = 20        # i32
 LP_TARGET_INDEX = 24     # i16
 LP_TARGET_TYPE = 26      # i8
 LP_IS_MEMBER = 27        # u8
 LP_SPOT_ANIM_ID = 28     # i32
-LP_ORIENTATION = 32      # u16 (v21) -- 0xFFFF unknown, and 0xFFFF out of world too
+LP_FOLLOWING_INDEX = 32  # i32 (v26; i16 at +14 before) -- -1 when not following
 LP_SKILL_COUNT = 36      # u32
 LP_SKILLS = 40           # SkillEntry[32]
 LP_RUN_ENERGY = 552      # i32 (v24) -- 0..100; -1 unreadable in-world; 0 out of world
@@ -161,13 +165,13 @@ NPC_TILE_X = 8           # i16
 NPC_TILE_Y = 10          # i16
 NPC_PLANE = 12           # i8
 NPC_FLAGS = 13           # u8
-NPC_FOLLOWING_INDEX = 14  # i16
+NPC_ORIENTATION = 14     # u16 (v26; +36 v21..v25) -- 0xFFFF unknown
 NPC_ANIMATION_ID = 16    # i32
 NPC_STANCE_ID = 20       # i32
 NPC_HP = 24              # i32
 NPC_MAX_HP = 28          # i32
 NPC_SPOT_ANIM_ID = 32    # i32
-NPC_ORIENTATION = 36     # u16 (v21) -- 0xFFFF unknown
+NPC_FOLLOWING_INDEX = 36  # i32 (v26; i16 at +14 before) -- -1 when not following
 NPC_ACTIVE_TYPE_ID = 40  # i32 (v24) -- morph-resolved type; -1 when the morph hides the NPC
 NPC_COMBAT_LEVEL = 44    # i32 (v24) -- per-instance combat level the client shows
 
@@ -177,12 +181,12 @@ PL_TILE_X = 4            # i16
 PL_TILE_Y = 6            # i16
 PL_PLANE = 8             # i8
 PL_FLAGS = 9             # u8
-PL_FOLLOWING_INDEX = 10  # i16
+PL_ORIENTATION = 10      # u16 (v26; +28 v21..v25) -- 0xFFFF unknown; the ownIndex row copies self's
 PL_ANIMATION_ID = 12     # i32
 PL_STANCE_ID = 16        # i32
 PL_COMBAT_LEVEL = 20     # i32
 PL_SPOT_ANIM_ID = 24     # i32
-PL_ORIENTATION = 28      # u16 (v21) -- 0xFFFF unknown; the ownIndex row copies self's
+PL_FOLLOWING_INDEX = 28  # i32 (v26; i16 at +10 before) -- -1 when not following
 PL_NAME = 32             # char[16] (v24) -- UTF-8, NUL-terminated; "" until appearance decoded
 PLAYER_NAME_CAP = 16     # bytes in PL_NAME including the NUL (at most 15 name bytes)
 PL_SERVER_TILE_X = 48    # i16 (v25) -- as LP_SERVER_TILE_X; NPC rows do not carry the fields
@@ -277,6 +281,11 @@ DR_REQUIRED_CHUNKS = 32  # i32 (4 * gridW * gridH)
 
 FLAG_MOVING = 0x1
 FLAG_NAME_TRUNCATED = 0x2   # PlayerEntry flags only (v24): PL_NAME is a prefix
+# v26, all three rows: what the following index names. The agent sets exactly one of them when
+# the index is not -1, and neither when it is.
+FLAG_FOLLOWING_NPC = 0x4
+FLAG_FOLLOWING_PLAYER = 0x8
+NOT_FOLLOWING = -1          # the following index when the entity follows nothing
 
 # --- Game states -------------------------------------------------------------
 

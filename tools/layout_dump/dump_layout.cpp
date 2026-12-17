@@ -66,6 +66,8 @@ namespace
         Emit("PLAYER_NAME_CAP", kPlayerNameCap);
         Emit("FLAG_MOVING", kFlagMoving);
         Emit("FLAG_NAME_TRUNCATED", kFlagNameTruncated);
+        Emit("FLAG_FOLLOWING_NPC", kFlagFollowingNpc);
+        Emit("FLAG_FOLLOWING_PLAYER", kFlagFollowingPlayer);
     }
 
     void EmitLocalPlayer()
