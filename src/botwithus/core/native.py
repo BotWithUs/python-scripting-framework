@@ -99,6 +99,16 @@ class WalkOptionsUnsupported(PathError):
     The fix is a newer worldwalker.dll; a recovery loop should stop excluding, not retry."""
 
 
+class NotInGameError(PathError):
+    """The host refused to plan or start a walk because there is no local player in the frame,
+    or none with a tile yet (``not in game`` / ``not in game: no tile yet``). Nothing was
+    planned or walked; retry once the player is in game."""
+
+
+# The native host's refusal text when there is no tile to route from (host_surface.cpp
+# HasSelf / HasSelfTile). Host-owned, so stable to match.
+_NOT_IN_GAME = "not in game"
+
 # The native host's own refusal text for options the walker cannot honour (host_surface.cpp,
 # worldwalker_link.cpp set_unsupported). Host-owned strings, so they are stable to match.
 _OPTIONS_UNSUPPORTED = ("cannot exclude transitions", "cannot apply disabled_moves",
@@ -126,6 +136,8 @@ def _avoid_tuples(avoid: Iterable[Area] | None) -> list[tuple[int, int, int, int
 def _path_error(msg: str) -> PathError:
     if any(s in msg for s in _OPTIONS_UNSUPPORTED):
         return WalkOptionsUnsupported(msg)
+    if msg.startswith(_NOT_IN_GAME):
+        return NotInGameError(msg)
     return PathError(msg)
 
 try:  # present only inside bwu_host.exe
@@ -536,18 +548,27 @@ class NativeHost:
         """Whether this bwu_host has the walk progress surface (walk_ex / walk_start / ...)."""
         return getattr(self._be, "walk_start", None) is not None
 
+    @property
+    def has_walk_reason(self) -> bool:
+        """Whether this bwu_host reports why a walk ended (``WalkResult.reason``). On an older
+        host ``reason`` is None and a caller falls back to ``status`` / ``fail_*`` / ``error``."""
+        return getattr(self._be, "WALK_REASON_ARRIVED", None) is not None
+
     def walk_ex(self, x: int, y: int, plane: int = 0, radius: int = 1, *,
                 disabled_moves: int = 0, exclude: Iterable[int] | None = None,
                 exclude_loc_siblings: bool = False, avoid: Iterable[Area] | None = None) -> WalkResult:
-        """BLOCKING like :meth:`walk`, but returns a :class:`WalkResult`: status, the step and
-        transition a failed walk failed on, the transition last attempted, re-plans used,
-        elapsed time, and every walker event. On a host with the transition log
-        (:attr:`has_walk_transitions`) it also carries ``transitions``: every transition the
-        walk attempted, each with its ``baked`` record. Raises :class:`PathError` if a walk is
-        already running on this host or the host refuses to start one (``not in game``),
-        :class:`WalkOptionsUnsupported` for options the walker cannot honour. Options: see
-        :attr:`has_walk_options`. An excluded index the walker refuses (out of range) is a
-        FAILED result whose ``error`` says so."""
+        """BLOCKING like :meth:`walk`, but returns a :class:`WalkResult`: status, why the walk
+        ended (``reason``, a :class:`~botwithus.core.walk.WalkReason`; None on a host without
+        :attr:`has_walk_reason`), the step and transition a failed walk failed on, the
+        transition last attempted, re-plans used, elapsed time, and every walker event. On a
+        host with the transition log (:attr:`has_walk_transitions`) it also carries
+        ``transitions``: every transition the walk attempted, each with its ``baked`` record.
+        Raises :class:`PathError` if a walk is already running on this host,
+        :class:`NotInGameError` (a :class:`PathError`) if the host refuses to start one because
+        there is no player or tile yet, :class:`WalkOptionsUnsupported` for options the walker
+        cannot honour. Options: see :attr:`has_walk_options`. An excluded index the walker
+        refuses (out of range) is a FAILED result whose ``error`` says so (reason
+        ``WALKER_ERROR``)."""
         fn = self._walk_fn("walk_ex")
         opts = self._walk_options(disabled_moves, exclude, exclude_loc_siblings, avoid)
         try:

@@ -516,7 +516,8 @@ def transition_info(**over):
 
 def walk_result(**over):
     """A BwuWalkResult dict as the binding returns it (an arrival by default)."""
-    r = {"status": 1, "result": 0, "final_event": 5, "fail_step": -1, "fail_transition": -1,
+    r = {"status": 1, "reason": 1, "result": 0, "final_event": 5, "fail_step": -1,
+         "fail_transition": -1,
          "replans": 0, "event_count": 2, "events_dropped": 0, "elapsed_ms": 1200,
          "transition": walk_transition(), "error": ""}
     r.update(over)
