@@ -90,7 +90,8 @@ def test_newer_value_is_unknown_not_an_error():
 
 
 def test_walk_still_returns_a_bool():
-    # Catches the reason leaking into walk()'s return value.
+    # Regression guard, not a test of this change: walk() is untouched, so this passes against
+    # any version of it. It is here to catch a later change leaking the reason into walk().
     be = _native(ReasonNative)
     host = _host(be)
     be.walk_result = True
