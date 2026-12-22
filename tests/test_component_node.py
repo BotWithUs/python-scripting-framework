@@ -308,13 +308,31 @@ def test_a_gone_component_has_no_ops_and_another_failure_raises():
 
 
 @pytest.mark.parametrize("from_sub, to_sub, packed", [
-    (3, 9, 196617), (-1, -1, -1), (-1, 4, -65532), (4, -1, 327679), (0x8000, 0, -2147483648),
-    (0, 0, 0)])
-def test_drag_packs_both_subs_as_a_signed_32_bit_int(from_sub, to_sub, packed):
+    (3, 9, 196617), (-1, -1, -1), (-1, 4, -65532), (4, -1, 327679), (32767, 0, 2147418112),
+    (0, 32767, 32767), (0, 0, 0)])
+def test_drag_packs_both_subs(from_sub, to_sub, packed):
     action = component_drag(ComponentRef(1473, 5, from_sub), ComponentRef(1430, 64, to_sub))
     assert (action.action_id, action.param1, action.param2) == (
         5001, (1473 << 16) | 5, (1430 << 16) | 64)
     assert action.param3 == packed
+
+
+def test_drag_refuses_a_sub_outside_minus_1_to_32767_with_nothing_queued():
+    # Failure: a sub past 32767 sent, which the agent reads as negative: the container, not the slot.
+    agent = RecordingAgent({"get_components": lambda p: {
+        "components": [full_map(comp=c, sub=c) for _, c in p["targets"]]}})
+    top, past, fine = game_with(agent).component_nodes([(9, 32767), (9, 32768), (9, 4)])
+    with pytest.raises(ValueError, match="source sub must be"):
+        past.drag_onto(fine)
+    with pytest.raises(ValueError, match="target sub must be"):
+        fine.drag_onto(past)
+    for bad in (-2, 1.5):
+        with pytest.raises(ValueError, match="target sub must be"):
+            fine.drag_onto(ComponentRef(1, 2, bad))
+    assert agent.queued() == []
+    top.drag_onto(fine)
+    fine.drag_onto(top)
+    assert len(agent.queued()) == 2
 
 
 def test_drag_a_node_onto_a_node_and_onto_a_plain_ref():

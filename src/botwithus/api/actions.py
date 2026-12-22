@@ -164,17 +164,27 @@ class _Addressed(Protocol):
     def sub(self) -> int: ...
 
 
-def _to_i32(value: int) -> int:
-    low = value & 0xFFFFFFFF
-    return low - 0x1_0000_0000 if low >= 0x8000_0000 else low
+# The agent reads each sub of a drag as a signed 16-bit value.
+_MAX_DRAG_SUB = 32767
+
+
+def _drag_sub(sub: int, role: str) -> int:
+    if not isinstance(sub, int) or not -1 <= sub <= _MAX_DRAG_SUB:
+        raise ValueError(f"the drag {role} sub must be -1 (none) or 0..{_MAX_DRAG_SUB}, got {sub!r}")
+    return sub
 
 
 def component_drag(source: _Addressed, target: _Addressed) -> GameAction:
     """Drag ``source`` onto ``target``, as a player's drag and release does. Each is a
-    :class:`~botwithus.api.client_reads.ComponentRef` or a component node."""
+    :class:`~botwithus.api.client_reads.ComponentRef` or a component node.
+
+    :raises ValueError: for a sub outside -1..32767. The agent would read a larger one as negative
+        and drag the container instead of the slot.
+    """
+    from_sub, to_sub = _drag_sub(source.sub, "source"), _drag_sub(target.sub, "target")
     return GameAction(ActionType.COMPONENT_DRAG, (source.iface << 16) | source.comp,
                       (target.iface << 16) | target.comp,
-                      _to_i32((source.sub << 16) | (target.sub & 0xFFFF)))
+                      (from_sub << 16) | (to_sub & 0xFFFF))
 
 
 # The backpack's slot grid. Mirrors JBotWithUsV2
