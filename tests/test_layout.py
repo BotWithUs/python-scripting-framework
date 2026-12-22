@@ -26,8 +26,8 @@ _FAMILIES = ("SNAP_", "SZ_", "LP_", "NPC_", "PL_")
 
 def test_fixture_is_the_v26_producer_header():
     assert _FIXTURE["protocol_version"] == 26
-    assert _FIXTURE["producer_sha"] == "c6dd7d7c16e278decd33184974c89617924ee2fa"
-    assert _FIXTURE["header_blob"] == "b9f81f3dbfcca5b8d4ee02d937081cd06b30a559"
+    assert _FIXTURE["producer_sha"] == "d62d98b653648b8a2c0b3e0a6092d0b871e089a3"
+    assert _FIXTURE["header_blob"] == "8563fc96878e2c39707a4190c3d3f1080d9296d4"
 
 
 def test_version_and_magic():

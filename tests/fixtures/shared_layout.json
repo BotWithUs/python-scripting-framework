@@ -1,6 +1,6 @@
 {
-  "producer_sha": "c6dd7d7c16e278decd33184974c89617924ee2fa",
-  "header_blob": "b9f81f3dbfcca5b8d4ee02d937081cd06b30a559",
+  "producer_sha": "d62d98b653648b8a2c0b3e0a6092d0b871e089a3",
+  "header_blob": "8563fc96878e2c39707a4190c3d3f1080d9296d4",
   "protocol_version": 26,
   "layout": {
     "SNAP_PUBLISH_SEQ": 0,
