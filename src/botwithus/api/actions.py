@@ -13,7 +13,7 @@ strings from the snapshot to map a label onto a slot.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:  # import-time cycle: snapshot_types must not depend on actions
     from .snapshot_types import GroundItem, LocationEntry, NpcEntry
@@ -82,6 +82,9 @@ class ActionType:
     # Fire a component's CS2 trigger: param1=(iface<<16)|comp,
     # param2=(triggerType<<16)|(sub & 0xFFFF), param3=the trigger's arg (see api.input for keys)
     COMPONENT_TRIGGER = 5003
+    # Drag one component onto another: param1=source (iface<<16)|comp, param2=target's,
+    # param3=(source sub<<16)|(target sub & 0xFFFF), a sub of -1 meaning none
+    COMPONENT_DRAG = 5001
 
     # "Use X on Y" (target mode), PUBLIC_PROTOCOL.md 6.3.1. Arm with SELECT_COMPONENT, never
     # with COMPONENT: only 25 arms target mode. Then one target action; the agent ends target
@@ -150,6 +153,28 @@ def component_click(iface_id: int, comp_id: int, option: int = 1, sub_slot: int 
 def dialogue_option(iface_id: int, comp_id: int) -> GameAction:
     """Select a multi-choice dialogue option (not a plain COMPONENT click)."""
     return GameAction(ActionType.DIALOGUE, 0, -1, (iface_id << 16) | comp_id)
+
+
+class _Addressed(Protocol):
+    @property
+    def iface(self) -> int: ...
+    @property
+    def comp(self) -> int: ...
+    @property
+    def sub(self) -> int: ...
+
+
+def _to_i32(value: int) -> int:
+    low = value & 0xFFFFFFFF
+    return low - 0x1_0000_0000 if low >= 0x8000_0000 else low
+
+
+def component_drag(source: _Addressed, target: _Addressed) -> GameAction:
+    """Drag ``source`` onto ``target``, as a player's drag and release does. Each is a
+    :class:`~botwithus.api.client_reads.ComponentRef` or a component node."""
+    return GameAction(ActionType.COMPONENT_DRAG, (source.iface << 16) | source.comp,
+                      (target.iface << 16) | target.comp,
+                      _to_i32((source.sub << 16) | (target.sub & 0xFFFF)))
 
 
 # The backpack's slot grid. Mirrors JBotWithUsV2

@@ -575,6 +575,12 @@ from botwithus.api.dialog import Dialog
 
 game = ctx.game
 game.interact_component(1473, 5, "Drop", sub=3)      # an op by the name the menu shows
+button = game.component_node(1477, 25)               # a typed component, or None
+if button and button.is_visible_global:
+    button.interact("Open")
+slots = game.component_tree(1473).node(1473, 5).children()   # one round trip for the whole tree
+slots[0].drag_onto(slots[3])
+game.components(1092).with_option("Teleport").first()        # a query over the same nodes
 pack = game.backpack()                               # also game.bank(), game.equipment()
 pack.interact_item(1511, "Drop")                     # first slot holding item 1511
 if pack.count_named("logs") > 20: ...                 # names from the cache by default
@@ -584,6 +590,12 @@ if dialog.is_open():
 game.draw.highlight(draw.highlight_npc(npc.server_index, label="target"))
 ```
 
+- **Component nodes** (`botwithus.api.component_node`) have one property per field of the agent's
+  component map (the map is `node.data`), `kind` (a `ComponentCategory`), `is_visible_global` for
+  "on screen", `parent_node` / `children()` / `descendants()`, and clicks that send the node's own
+  sub. Navigation inside a tree or a query sends nothing. `component_nodes(targets)` reads up to 64
+  in order, a missing one in place with `exists` False. `component_node_at(x, y)` takes raw
+  **screen** pixels.
 - **Ops are read live** (`get_component_ops`), never derived from a cache option index: on
   the backpack the two differ (Drop is cache index 5 but op 8 on the bronze arrow).
 - **Item names come from the cache.** Neither the snapshot nor any agent RPC carries an item's

@@ -205,7 +205,7 @@ def node(iface, comp, *, sub=-1, category=0, text="", sprite=-1, item=-1, amount
     """One get_interface_tree node in the agent's keys."""
     return {"iface": iface, "comp": comp, "sub": sub, "category": category, "text": text,
             "sprite_id": sprite, "item_id": item, "item_amount": amount,
-            "visible_global": visible, "parent": parent,
+            "visible": visible, "visible_global": visible, "parent": parent,
             "triggers": [{"type": t, "script_id": 1} for t in triggers]}
 
 

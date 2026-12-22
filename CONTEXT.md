@@ -33,7 +33,8 @@ implements it — the native host does. `layout.py` still decodes the raw snapsh
   script loader. Pathing routes through `NativeHost.path` (`bwu_path`); there is no ctypes
   here anymore.
 - `botwithus.api` — the script-author contract: `BotScript`, `ScriptContext`, snapshot
-  dataclasses, fluent entity/inventory/component queries, actions, events, navigation.
+  dataclasses, fluent entity/inventory/component queries, typed component nodes and trees,
+  actions, events, navigation.
 - `botwithus.host` — `ConnectionManager` (auto-attach scan loop) and a maintainer's start/stop
   REPL in `__main__`. There is no console script: `_native` exists only inside `bwu_host`, so the
   REPL exits with a one-line "run scripts through bwu_host" message under a plain Python.
