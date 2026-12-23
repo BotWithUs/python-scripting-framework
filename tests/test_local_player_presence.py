@@ -2,10 +2,11 @@
 
 These frames are brief or need a failure to reach on a live client, so the bytes are the proof.
 A frame holds a player only when ``gameState == 30 and ownIndex >= 0``; the offsets are spelled
-out here so a wrong entry in ``layout`` cannot agree with itself. Both agent shapes are covered,
-because an older v25 agent can still be attached: before NXTLibrary #58 (3c4db5e) the self block
-is zeroed and a never-published frame is all zeros; from it on, ``serverIndex`` and the server tile
-read -1 and a never-published frame has ``ownIndex`` -1.
+out here so a wrong entry in ``layout`` cannot agree with itself. Two reset shapes are covered. A
+current agent publishes ``serverIndex`` and the server tile as -1, and a never-published frame has
+``ownIndex`` -1. A v25 agent from before NXTLibrary #58 (3c4db5e) zeroed the self block, and its
+never-published frame was all zeros. A v26 host refuses that agent, so its shape is kept only to
+prove that ``valid`` needs both halves of the test.
 """
 import importlib.util
 import struct

@@ -127,8 +127,9 @@ whole (`queue_actions: queue_full` / `batch_too_large` / `action_id_required` /
 `bad_param <field>`), queuing none of it. This framework sends the call through `rpc_raw`,
 so a refusal arrives as the agent's text and `GameApi` raises `ActionsRefused` (nothing
 queued); the host's `rpc timeout` (or `rpc_timeout`) becomes `ActionOutcomeUnknown` and a dead pipe
-`ConnectionError` (both: may or may not be queued). A v25 agent from before #67 can still
-reply with a queued prefix, so `queue_actions` returns that count rather than refusing it.
+`ConnectionError` (both: may or may not be queued). A v25 agent from before #67 could
+reply with a queued prefix; a v26 host refuses that agent at attach, but `queue_actions` still
+returns such a count rather than refusing it.
 The agent side is NXTLibrary #67 (0a0e713), `src/rpc/Handlers.cpp` `Handle_QueueActions`.
 `ActionsRefused` is the only error that means nothing was queued; `rpc protocol error` is
 also `ActionOutcomeUnknown`, and any other error leaves the outcome unknown too.
