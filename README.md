@@ -201,7 +201,9 @@ launcher into `~/.botwithus/native/`) and exposes both a query and a blocking ex
 pathfinder runs on the Python side; `ctx.navigation` is a `SceneWalker` with two styles:
 
 - `walk_to(goal)` — query-first, called once per loop: queues a WALK toward the furthest
-  reachable step and returns whether you've arrived. Only walks *up to* transitions. When there
+  reachable step and returns whether you've arrived. Only walks *up to* the first transition:
+  there it returns `False` and queues nothing until you take the transition yourself (`plan(goal)`
+  returns it as a step) or call `walk(goal)`. When there
   is no tile to route from (see below) it returns `False`, with nothing planned or queued. So a
   `while not walk_to(goal)` loop waits rather than crashing: keep checking
   `ctx.is_stop_requested()` in it.

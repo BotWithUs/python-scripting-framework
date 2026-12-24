@@ -82,3 +82,44 @@ def test_walk_delegates_to_native_executor():
     assert be.walk_calls == [(3092, 3243, 0, 2)]            # goal + radius forwarded
     nav.cancel()
     assert be.walk_cancelled is True
+
+
+def _transition(x, y, plane=0):
+    return {"kind": 1, "plane": plane, "x": x, "y": y}
+
+
+def _walk_to(path, goal, **kwargs):
+    """``walk_to``'s answer for ``path`` from (3200, 3200, 0), and the tiles it clicked."""
+    clicked = []
+
+    def responder(method, params):
+        if method == "queue_action":
+            clicked.append((params["param2"], params["param3"]))
+        return {}
+
+    _host, nav = _setup(path, responder=responder)
+    return nav.walk_to(goal, **kwargs), clicked
+
+
+def test_walk_to_clicks_nothing_past_a_route_that_starts_with_stairs():
+    path = [_transition(3201, 3200, 1), {**_walk(3205, 3200), "plane": 1}]
+    assert _walk_to(path, Tile(3205, 3200, 1)) == (False, [])
+
+
+def test_walk_to_clicks_nothing_past_a_boat_with_only_far_steps_behind_it():
+    assert _walk_to([_transition(2956, 3146), _walk(2950, 3150)], Tile(2950, 3150, 0)) == (False, [])
+
+
+def test_walk_to_walks_up_to_the_transition_and_no_further():
+    path = [_walk(3203, 3200), _transition(3204, 3200), _walk(3206, 3200)]
+    assert _walk_to(path, Tile(3206, 3200, 0)) == (False, [(3203, 3200)])
+
+
+def test_walk_to_walks_to_a_first_step_out_of_reach_before_a_transition():
+    path = [_walk(3220, 3200), _transition(3221, 3200), _walk(3206, 3200)]
+    assert _walk_to(path, Tile(3206, 3200, 0)) == (False, [(3220, 3200)])
+
+
+@pytest.mark.parametrize("path", [[], [_transition(3200, 3200, 1)]])
+def test_walk_to_never_arrives_on_the_floor_below_the_goal(path):
+    assert _walk_to(path, Tile(3200, 3200, 1)) == (False, [])

@@ -186,8 +186,9 @@ class SceneWalker:
 
         Queues a single WALK toward the furthest walk step within ``step_reach`` tiles
         of the player (the game clamps a walk to its own reachable range), so repeated
-        calls march the route. Transitions (doors, stairs) are surfaced as steps a
-        caller can handle; this helper walks up to them.
+        calls march the route. It walks up to the route's first transition (door, stairs,
+        boat) and no further: there it returns False and queues nothing until the caller has
+        taken the transition (``plan`` returns it as a step) or used :meth:`walk`.
 
         False, with nothing planned or queued, when there is no tile to route from: no player in
         the frame, or a player with no tile. Not there yet, so call it again.
@@ -205,7 +206,7 @@ class SceneWalker:
             disabled_moves, exclude, exclude_loc_siblings, avoid))
         target = self._next_walk_target(route, here, step_reach)
         if target is None:
-            return chebyshev(here, goal) <= radius
+            return False
         self._game.queue_action(_walk_action(target[0], target[1]))
         return False
 
@@ -218,24 +219,22 @@ class SceneWalker:
 
     @staticmethod
     def _next_walk_target(route, here: Tile, step_reach: int):
-        """The furthest walk step within ``step_reach`` of ``here`` (else the first).
+        """The furthest walk step within ``step_reach`` of ``here`` (else the first), looking no
+        further than the first transition. None when the route has no walk step before it.
 
         ``route`` is the list of ``PathStep`` from ``NativeHost.path``.
         """
         chosen = None
         for step in route:
             if not step.is_walk:
-                if chosen is not None:
-                    break  # walk up to the transition, then stop
-                continue
-            if chebyshev(here, Tile(step.target_x, step.target_y, step.plane)) <= step_reach:
-                chosen = (step.target_x, step.target_y)
-            elif chosen is not None:
+                break  # what follows is on the far side of the transition
+            target = (step.target_x, step.target_y)
+            if chebyshev(here, Tile(*target, step.plane)) <= step_reach:
+                chosen = target
+            elif chosen is None:
+                return target
+            else:
                 break
-        if chosen is None:
-            for step in route:
-                if step.is_walk:
-                    return (step.target_x, step.target_y)
         return chosen
 
 

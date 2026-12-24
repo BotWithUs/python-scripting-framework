@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fixed: `walk_to` stops at the route's first transition.** With stairs or a boat first on the
+  route it clicked tiles on the far side and never arrived. It now returns `False` and queues
+  nothing there, and it no longer returns `True` on the wrong floor. `walk` is unchanged.
 - **`WalkResult.reason`: why a walk ended** (native-scripting-host `bwu_walk_reason`; detected
   by `NativeHost.has_walk_reason`, not the ABI version). It is a `WalkReason` (`ARRIVED`,
   `NO_ROUTE`, `TRANSITION_NOT_FOUND`, `TRANSITION_NO_EFFECT`, `TRANSITION_NOT_STARTED`, `STUCK`,
