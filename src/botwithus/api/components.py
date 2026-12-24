@@ -90,6 +90,11 @@ class ComponentOps:
     def names(self) -> list[str]:
         return [entry.name for entry in self.ops]
 
+    def is_transmitting(self, op: int) -> bool:
+        """Whether op ``op`` reaches the server (its mask bit); False outside 1..10. A listed op
+        that does not transmit runs client-side script only."""
+        return FIRST_OP <= op <= LAST_OP and bool(self.mask & (1 << op))
+
     @classmethod
     def from_reply(cls, reply: Any) -> "ComponentOps":
         if not isinstance(reply, dict):

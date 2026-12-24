@@ -12,6 +12,24 @@
 - **`NotInGameError`**, a `PathError` subclass: the host refused to plan or walk because there
   is no local player or tile yet. Before, only its message told it apart. Existing
   `except PathError` handlers still catch it.
+- **Typed interface components** (`botwithus.api.component_node`; no protocol or host change).
+  - `game.component_node(iface, comp)`, `component_nodes(targets)`, `component_tree(iface, comp=0)`
+    and `component_node_at(x, y)`. `ComponentNode` gains a property for every field of the agent's
+    map, `kind` (`ComponentCategory`), `exists`, `is_hidden`, `is_visible`, `is_scrollable`,
+    `parent_ref`, `parent_node`, `children()`, `descendants()`, `is_root`, `interact_op`,
+    `select_dialog_option` and `drag_onto`. `data` and the older properties are unchanged.
+  - `component_nodes` refuses more than 64 targets, which the agent would cut short, and keeps a
+    missing component in place with `exists` False.
+  - `ComponentQuery` gains `tree()`, `root()`, `with_kind` and `with_gameval`; `ComponentOps` gains
+    `is_transmitting`.
+  - `ActionType.COMPONENT_DRAG` (5001) and `component_drag(source, target)`.
+  - A component map without the `visible` / `visible_global` keys (an older agent) now takes both
+    from `hidden`. `is_visible_global` used to read False there.
+- **Fixed: `game.components(1092)` is the component query again.** Two methods had that name and
+  the later one, the batch read, replaced the query, so the documented
+  `game.components(1092).with_option(...)` raised `TypeError`. An interface id now gives the query,
+  and a list of `(iface, comp)` pairs still gives the batch.
+- **Docs: `find_component_at` takes raw screen pixels**, not client pixels as its docstring said.
 
 ## 1.1.0 — 2026-11-21
 

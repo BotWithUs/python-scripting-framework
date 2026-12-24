@@ -18,6 +18,7 @@ if TYPE_CHECKING:
         GameAction,
         backpack_action,
         component_click,
+        component_drag,
         dialogue_option,
         ground_item_action,
         npc_action,
@@ -143,7 +144,10 @@ if TYPE_CHECKING:
     from .hud import Hud, HudTab
     from .buffs import Buffs, Buff, BuffState
     from .deposit_box import DepositBox, LootInventory
-    from .component_query import ComponentQuery, ComponentNode
+    from .component_node import (
+        ComponentCategory, ComponentNode, ComponentTree, ComponentTrigger,
+    )
+    from .component_query import ComponentQuery
     from .settings import ScriptSettings
     from .interact import EntityDefs
     from .skills import SkillType
@@ -161,7 +165,7 @@ if TYPE_CHECKING:
 # all eagerly here would be circular.
 _EXPORTS: dict[str, str] = {
     **dict.fromkeys((
-        "ActionType", "GameAction", "backpack_action", "component_click",
+        "ActionType", "GameAction", "backpack_action", "component_click", "component_drag",
         "dialogue_option", "ground_item_action", "npc_action", "object_action",
         "walk_to",
     ), ".actions"),
@@ -264,7 +268,10 @@ _EXPORTS: dict[str, str] = {
     **dict.fromkeys(("Hud", "HudTab",), ".hud"),
     **dict.fromkeys(("Buffs", "Buff", "BuffState",), ".buffs"),
     **dict.fromkeys(("DepositBox", "LootInventory",), ".deposit_box"),
-    **dict.fromkeys(("ComponentQuery", "ComponentNode",), ".component_query"),
+    **dict.fromkeys(("ComponentQuery",), ".component_query"),
+    **dict.fromkeys((
+        "ComponentCategory", "ComponentNode", "ComponentTree", "ComponentTrigger",
+    ), ".component_node"),
     **dict.fromkeys(("ScriptSettings",), ".settings"),
     **dict.fromkeys(("EntityDefs",), ".interact"),
     **dict.fromkeys(("SkillType",), ".skills"),
@@ -298,7 +305,7 @@ __all__ = [
     "choice_field", "item_id_field", "stop_requested",
     # game state and actions
     "GameApi", "GameAction", "ActionType", "MAX_ACTION_BATCH", "MAX_BREAK_SECONDS",
-    "backpack_action", "component_click", "dialogue_option", "ground_item_action",
+    "backpack_action", "component_click", "component_drag", "dialogue_option", "ground_item_action",
     "npc_action", "object_action", "walk_to",
     "Tile", "LocalPlayer", "NpcEntry", "PlayerEntry", "LocationEntry", "GroundItem",
     "Npcs", "Players", "SceneObjects", "GroundItems", "HintArrows",
@@ -341,6 +348,7 @@ __all__ = [
     "HitmarkHistory", "NoTarget", "NpcTarget", "PlayerTarget", "UnresolvedTarget", "Summoning",
     "Familiar", "Lodestone", "LodestoneNetwork", "TeleportResult", "QuestLog", "QuestStatus",
     "QuestStage", "Hud", "HudTab", "Buffs", "Buff", "BuffState", "DepositBox", "LootInventory",
+    "ComponentCategory", "ComponentTree", "ComponentTrigger",
     "ComponentQuery", "ComponentNode", "ScriptSettings", "EntityDefs", "SkillType", "Backpack",
     "ConfirmItemDestruction", "ChatPage", "InventoryChanged", "SkillChanged",
 ]

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 import time
-from typing import TYPE_CHECKING, Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Sequence, overload
 
 from .actions import BACKPACK_COMPONENT, BACKPACK_IFACE, ActionType, GameAction
 from .client_reads import (
@@ -36,6 +36,7 @@ from .client_reads import (
     world_list_from_reply,
 )
 from ..core import ctl
+from .component_node import ComponentNode, ComponentTree, fetch_nodes, node_from_reply
 from .components import NO_SUB, ComponentOps, InterfaceComponent
 from .draw import DebugDraw
 from .pacing import INACTIVE as PACING_INACTIVE, METHOD as PACING_METHOD
@@ -367,12 +368,6 @@ class GameApi:
     def loot(self) -> "LootInventory":
         from .deposit_box import LootInventory
         return self._facade("loot", lambda: LootInventory(self))
-
-    def components(self, iface: int, comp: int = 0) -> "ComponentQuery":
-        """A new query over the component tree under ``iface:comp`` (the interface's root by
-        default). One ``get_interface_tree`` when a terminal first needs it."""
-        from .component_query import ComponentQuery
-        return ComponentQuery(self, iface, comp)
 
     def logout(self) -> bool:
         """Ask the agent to log out to the login screen (``logout``). Returns once queued: poll
@@ -822,15 +817,65 @@ class GameApi:
         """
         return self._rpc.call("get_component", {"iface": iface, "comp": comp})
 
-    def components(self, targets: list[tuple[int, int]]) -> list[dict[str, Any]]:
-        payload = [[i, c] for i, c in targets]
+    @overload
+    def components(self, iface: int, comp: int = 0) -> "ComponentQuery": ...
+
+    @overload
+    def components(self, targets: Iterable[tuple[int, int]]) -> list[dict[str, Any]]: ...
+
+    def components(self, iface: Any = None, comp: int = 0, *, targets: Any = None) -> Any:
+        """Two calls under one name, told apart by the first argument.
+
+        ``components(iface, comp=0)`` is a new query over the component tree under
+        ``iface:comp`` (the interface's root by default):
+        ``game.components(1092).with_option("Teleport").first()``. One ``get_interface_tree``
+        when a terminal first needs it.
+
+        ``components([(iface, comp), ...])`` reads those components in one round trip and returns
+        their maps in order, a missing one with ``iface`` -1. The agent answers at most 64 and
+        drops the rest: :meth:`component_nodes` refuses such a list instead, and returns typed
+        nodes."""
+        if isinstance(iface, int):
+            from .component_query import ComponentQuery
+            return ComponentQuery(self, iface, comp)
+        pairs = iface if targets is None else targets
+        if pairs is None:
+            raise TypeError("components() takes an interface id or a list of (iface, comp) pairs")
+        payload = [[i, c] for i, c in pairs]
         return list(self._rpc.call("get_components", {"targets": payload}).get("components", []))
+
+    def component_node(self, iface: int, comp: int) -> ComponentNode | None:
+        """:meth:`component` as a typed :class:`~botwithus.api.component_node.ComponentNode`, or
+        None when the component does not exist."""
+        return node_from_reply(self, "get_component", self.component(iface, comp))
+
+    def component_nodes(self, targets: Sequence[tuple[int, int]]) -> list[ComponentNode]:
+        """Typed nodes for up to 64 ``(iface, comp)`` pairs in one round trip, in order and one
+        for one: a component that does not exist keeps its place, with ``exists`` False.
+
+        :class:`ValueError`, unsent, for more than 64: the agent would drop the rest without a
+        word. An empty list answers empty and sends nothing."""
+        return fetch_nodes(self, targets)
+
+    def component_tree(self, iface: int, comp: int = 0) -> ComponentTree:
+        """The subtree at ``iface:comp`` (the whole interface by default) in one round trip. An
+        interface that is not open is a tree with no nodes."""
+        return ComponentTree.fetch(self, iface, comp)
+
+    def component_node_at(self, x: int, y: int) -> ComponentNode | None:
+        """:meth:`find_component_at` as a typed node, or None when nothing is there. Raw SCREEN
+        pixels."""
+        return node_from_reply(self, "find_component_at", self.find_component_at(x, y))
 
     def interface_tree(self, iface: int, comp: int) -> dict[str, Any]:
         return self._rpc.call("get_interface_tree", {"iface": iface, "comp": comp})
 
     def find_component_at(self, x: int, y: int) -> dict[str, Any]:
-        """The topmost on-screen component at client pixel (``x``, ``y``), as a component map.
+        """The most specific on-screen component at (``x``, ``y``), as a component map (``iface``
+        -1 when there is none).
+
+        The point is in raw SCREEN pixels, as the Windows ``GetCursorPos`` gives them, not client
+        pixels: the agent converts it to the client's window itself.
 
         Only components that are on screen can be picked (agent protocol v24): the agent skips
         any node whose ``visible_global`` is false, and with it that node's whole subtree, so
