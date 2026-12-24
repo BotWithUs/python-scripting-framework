@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Wire protocol v26: the full following index and what it names (needs agent and native host
+  at protocol 26; a v25 host is refused).** `following_index` on `LocalPlayer`, `NpcEntry` and
+  `PlayerEntry` is now read as the full 32-bit index. Before, an NPC index of 0x8000 or more
+  wrapped negative, and 0xFFFF read as -1 (not following). New beside it:
+  - `following_type`: `"npc"` (`FOLLOWING_NPC`), `"player"` (`FOLLOWING_PLAYER`) or `None` when
+    following nothing. NPC and player indices are separate number spaces, so the index alone
+    could not say whether "325" was an NPC or a player. It is `None` whenever
+    `following_index` is -1.
+  - `is_following`: `following_index != -1`. Use it, not `following_index > 0`: index 0 is a
+    real NPC.
+  The wire also moved `orientation` inside each row (NPC +36 -> +14, player +28 -> +10, self
+  +32 -> +14); `facing` and `facing_degrees` read the new offset. No row or snapshot size changed.
+  `layout.py` gains `FLAG_FOLLOWING_NPC` / `FLAG_FOLLOWING_PLAYER` and `NOT_FOLLOWING`;
+  `tests/fixtures/shared_layout.json` is regenerated from the producer header.
 - **`WalkResult.reason`: why a walk ended** (native-scripting-host `bwu_walk_reason`; detected
   by `NativeHost.has_walk_reason`, not the ABI version). It is a `WalkReason` (`ARRIVED`,
   `NO_ROUTE`, `TRANSITION_NOT_FOUND`, `TRANSITION_NO_EFFECT`, `TRANSITION_NOT_STARTED`, `STUCK`,

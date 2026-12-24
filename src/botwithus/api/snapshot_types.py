@@ -12,6 +12,11 @@ from enum import Enum
 from ..core import layout as _layout
 from .orientation import UNKNOWN_RAW, Direction, compass, degrees
 
+FOLLOWING_NPC = "npc"
+"""``following_type`` when the entity follows an NPC: ``following_index`` is an NPC index."""
+FOLLOWING_PLAYER = "player"
+"""``following_type`` when the entity follows a player: ``following_index`` is a player index."""
+
 
 @dataclass(frozen=True, slots=True)
 class Tile:
@@ -61,6 +66,9 @@ class LocalPlayer:
     """v25. See ``server_tile``."""
     server_tile_y: int = _layout.SERVER_TILE_UNKNOWN
     server_plane: int = _layout.SERVER_TILE_UNKNOWN
+    following_type: str | None = None
+    """v26. What ``following_index`` names: ``"npc"``, ``"player"``, or ``None`` when following
+    nothing. See ``is_following``."""
     valid: bool = False
     """Whether this frame holds a player: ``gameState == 30 and ownIndex >= 0``, decided once in
     ``SnapshotView``. ``ownIndex`` is -1 at state 30 until the logged-in player resolves, and 0
@@ -109,6 +117,12 @@ class LocalPlayer:
                 and self.server_plane != _layout.SERVER_TILE_UNKNOWN)
 
     @property
+    def is_following(self) -> bool:
+        """Whether this player follows an entity: ``following_index != -1``. The index is an NPC
+        index (up to 65535) or a player index, and ``following_type`` says which."""
+        return self.following_index != _layout.NOT_FOLLOWING
+
+    @property
     def facing(self) -> Direction | None:
         """Nearest compass point this player faces; ``None`` when unknown."""
         return compass(self.orientation)
@@ -151,6 +165,15 @@ class NpcEntry:
     resolves to nothing and the NPC is hidden; it is never replaced by ``type_id``."""
     combat_level: int = 0
     """v24. The per-instance combat level the client shows."""
+    following_type: str | None = None
+    """v26. What ``following_index`` names: ``"npc"``, ``"player"``, or ``None`` when following
+    nothing. See ``is_following``."""
+
+    @property
+    def is_following(self) -> bool:
+        """Whether this NPC follows an entity: ``following_index != -1``. The index is an NPC
+        index (up to 65535) or a player index, and ``following_type`` says which."""
+        return self.following_index != _layout.NOT_FOLLOWING
 
     @property
     def is_morph_hidden(self) -> bool:
@@ -198,6 +221,15 @@ class PlayerEntry:
     """v25. See ``server_tile``."""
     server_tile_y: int = _layout.SERVER_TILE_UNKNOWN
     server_plane: int = _layout.SERVER_TILE_UNKNOWN
+    following_type: str | None = None
+    """v26. What ``following_index`` names: ``"npc"``, ``"player"``, or ``None`` when following
+    nothing. See ``is_following``."""
+
+    @property
+    def is_following(self) -> bool:
+        """Whether this player follows an entity: ``following_index != -1``. The index is an NPC
+        index (up to 65535) or a player index, and ``following_type`` says which."""
+        return self.following_index != _layout.NOT_FOLLOWING
 
     @property
     def tile(self) -> Tile:

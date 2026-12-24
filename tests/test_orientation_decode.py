@@ -1,6 +1,6 @@
 """Wire v21 facing, decoded end to end through SnapshotView.
 
-The producer's bytes go in at LITERAL offsets from NXTLibrary's SharedLayout.h (v25 strides), not
+The producer's bytes go in at LITERAL offsets from NXTLibrary's SharedLayout.h (v26), not
 through `layout`: a test that wrote through the reader's own constants would pass whatever
 they said. Row 1 is written as well as row 0, so the stride is pinned with the field.
 """
@@ -11,9 +11,10 @@ from botwithus.api.orientation import Direction, WireOrientationDecoder
 from botwithus.core.snapshot import SnapshotView
 from fakes import build_snapshot
 
-NPC_COUNT, NPCS, NPC_STRIDE, NPC_ORIENTATION = 592, 596, 48, 36
-PLAYER_COUNT, PLAYERS, PLAYER_STRIDE, PLAYER_ORIENTATION = 49_748, 49_752, 56, 28
-SELF, SELF_ORIENTATION = 24, 32
+# v26 moved every facing forward (v21..v25: NPC +36, player +28, self +32).
+NPC_COUNT, NPCS, NPC_STRIDE, NPC_ORIENTATION = 592, 596, 48, 14
+PLAYER_COUNT, PLAYERS, PLAYER_STRIDE, PLAYER_ORIENTATION = 49_748, 49_752, 56, 10
+SELF, SELF_ORIENTATION = 24, 14
 OUT_OF_CONTRACT = 0x4000
 
 
@@ -46,7 +47,7 @@ def test_player_rows_decode_facing_with_read_back_tolerance():
     assert O.is_same_facing(players[1].orientation, O.NORTH_RAW)
 
 
-def test_self_decodes_facing_from_the_reused_pad():
+def test_self_decodes_facing_at_its_v26_offset():
     buf = bytearray(build_snapshot())
     _u16(buf, SELF + SELF_ORIENTATION, 4096)
 
