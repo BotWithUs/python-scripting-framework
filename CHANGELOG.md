@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Fixed: `walk_to` no longer clicks past stairs, boats or teleports.** With one first on the
+  route it clicked tiles on the far side and never arrived. It now returns `False`, queues nothing
+  there and logs once per goal and transition, and it no longer returns `True` on the wrong floor.
+  It still walks through open doors on the player's floor; it does not open shut ones, and logs
+  once when it does not get through. It now plans without spell, item and lodestone teleports, on top of the
+  caller's `disabled_moves`, so a goal only a teleport leads to raises `PathError` (and is logged
+  once); use `walk` there. Telling a door from a boat needs route links (native ABI 7, WorldWalker
+  #44): without them it stops at doors too, and logs why once. `walk` is unchanged.
 - **`WalkResult.reason`: why a walk ended** (native-scripting-host `bwu_walk_reason`; detected
   by `NativeHost.has_walk_reason`, not the ABI version). It is a `WalkReason` (`ARRIVED`,
   `NO_ROUTE`, `TRANSITION_NOT_FOUND`, `TRANSITION_NO_EFFECT`, `TRANSITION_NOT_STARTED`, `STUCK`,
