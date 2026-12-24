@@ -9,7 +9,8 @@ Two styles:
 
 - ``walk_to(goal)`` -- query-first, called once per script loop: it advances one step toward
   the goal and returns whether the goal has been reached, so a script paces it with
-  ``ctx.sleep_ticks``. It only *walks up to* transitions (doors/stairs/teleports).
+  ``ctx.sleep_ticks``. It walks through open doors and only *walks up to* any other transition
+  (stairs/boats/teleports).
 - ``walk(goal)`` -- BLOCKING full walk through the native executor (``bwu_walk_run`` ->
   ``ww_executor_run``): walks the route and *executes* its transitions, returning on arrival.
   Cancel it from another thread with ``cancel``.
@@ -33,6 +34,7 @@ get ``PathError`` from the planner.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from typing import Any
 
@@ -41,17 +43,29 @@ from .entities import chebyshev
 from .game import GameApi
 from .snapshot_types import Tile
 from .world import position_of
-from ..core.native import PathError, Route
-from ..core.walk import Area
+from ..core.native import NativeUnavailable, PathError, Route, WalkOptionsUnsupported
+from ..core.snapshot import SnapshotView
+from ..core.walk import MOVE_DOORS, Area, RouteLink
+
+_log = logging.getLogger(__name__)
 
 # The host's text for a player with no tile, from native b814645 on. Here it also covers no player.
 NO_START_TILE = "not in game: no tile yet"
+
+# A door lands this close to where it is taken. The door category also holds a few longer passages.
+DOOR_MAX_TILES = 3
+# Server ticks after walk_to first clicked through a door at which, still at it, it says so.
+DOOR_PATIENCE_TICKS = 10
 
 
 class SceneWalker:
     def __init__(self, game: GameApi, host) -> None:
         self._game = game
         self._host = host  # a NativeHost: .path(x, y, plane) -> list[PathStep]
+        self._has_warned_no_links = False
+        self._warned_transitions: set[int] = set()  # transition indices walk_to stopped at
+        # (goal, door's transition index) -> server tick walk_to first clicked through it.
+        self._doors_tried: dict[tuple[Tile, int], int] = {}
 
     # Every method taking a goal also takes the walk plan options, keyword-only:
     # disabled_moves (walk.moves_mask(...)), exclude (transition indices),
@@ -186,25 +200,35 @@ class SceneWalker:
 
         Queues a single WALK toward the furthest walk step within ``step_reach`` tiles
         of the player (the game clamps a walk to its own reachable range), so repeated
-        calls march the route. It walks up to the route's first transition (door, stairs,
-        boat) and no further: there it returns False and queues nothing until the caller has
-        taken the transition (``plan`` returns it as a step) or used :meth:`walk`.
+        calls march the route. At a door on this floor it clicks on through to the route
+        behind it. It never opens a door: a shut one it keeps clicking past, and says so in the
+        log once. :meth:`walk` opens doors.
+
+        It walks up to any other transition (stairs, boat, teleport) and no further: there it
+        returns False and queues nothing, logging once per transition, until the caller has
+        taken the transition (:meth:`route` gives its object id and transition index) or used
+        :meth:`walk`. On a host without route links that goes for doors too.
 
         False, with nothing planned or queued, when there is no tile to route from: no player in
         the frame, or a player with no tile. Not there yet, so call it again.
         """
-        me = self._game.snapshot().self_player
+        frame = self._game.snapshot()
+        me = frame.self_player
         if not me.has_tile:
             return False
         here = me.tile
         if chebyshev(here, goal) <= radius and here.plane == goal.plane:
+            self._doors_tried.clear()
             return True
         if me.moving:
             return False  # let the current walk resolve before re-issuing
 
-        route = self._host.path(goal.x, goal.y, goal.plane, **_opts(
-            disabled_moves, exclude, exclude_loc_siblings, avoid))
-        target = self._next_walk_target(route, here, step_reach)
+        opts = _opts(disabled_moves, exclude, exclude_loc_siblings, avoid)
+        steps = self._host.path(goal.x, goal.y, goal.plane, **opts)
+        if steps and not steps[0].is_walk:
+            target = self._target_through_doors(goal, frame, step_reach, opts)
+        else:
+            target = self._next_walk_target(steps, here, step_reach)
         if target is None:
             return False
         self._game.queue_action(_walk_action(target[0], target[1]))
@@ -217,12 +241,63 @@ class SceneWalker:
         if not self._has_start_tile():
             raise PathError(NO_START_TILE)
 
+    def _target_through_doors(self, goal: Tile, frame: SnapshotView, step_reach: int, opts: dict):
+        """The tile to click when the route starts with a transition: behind the doors it starts
+        with, and never past anything else. None when it starts with something else.
+
+        Plans again, for the route links: only they tell a door from a boat."""
+        try:
+            route = self._host.path_route(goal.x, goal.y, goal.plane, **opts)
+        except (NativeUnavailable, WalkOptionsUnsupported) as exc:
+            if not self._has_warned_no_links:
+                self._has_warned_no_links = True
+                _log.warning("walk_to stops at every door, stairs or other transition, because it"
+                             " cannot tell which is a door (%s); use walk(goal)", exc)
+            return None
+        here = frame.self_player.tile
+        links = {link.step_index: link for link in route.links}
+        doors: list[RouteLink] = []
+        for index, step in enumerate(route.steps):
+            if step.is_walk:
+                break
+            if not _is_door(links[index], here.plane):
+                if not doors:
+                    self._warn_stopped(links[index])
+                    return None
+                break
+            doors.append(links[index])
+        if doors:
+            self._warn_if_shut(goal, doors[0], frame.server_tick)
+        behind = self._next_walk_target(route.steps[len(doors):], here, step_reach)
+        if behind is None and doors:
+            return doors[-1].to_tile.x, doors[-1].to_tile.y
+        return behind
+
+    def _warn_stopped(self, link: RouteLink) -> None:
+        if link.transition_index in self._warned_transitions:
+            return
+        self._warned_transitions.add(link.transition_index)
+        _log.warning("walk_to stopped at transition %d (%s) to %s: it walks through doors only."
+                     " Take it yourself, or use walk(goal)", link.transition_index,
+                     link.name or f"object {link.object_id}", link.to_tile)
+
+    def _warn_if_shut(self, goal: Tile, door: RouteLink, tick: int) -> None:
+        """Log once per door when ``walk_to`` is at it again long after it clicked through."""
+        first_tick = self._doors_tried.setdefault((goal, door.transition_index), tick)
+        if (tick - first_tick < DOOR_PATIENCE_TICKS
+                or door.transition_index in self._warned_transitions):
+            return
+        self._warned_transitions.add(door.transition_index)
+        _log.warning("walk_to does not get through the door at %s (object %d, transition %d); it"
+                     " may be shut. walk_to does not open doors, walk(goal) does",
+                     door.from_tile, door.object_id, door.transition_index)
+
     @staticmethod
     def _next_walk_target(route, here: Tile, step_reach: int):
         """The furthest walk step within ``step_reach`` of ``here`` (else the first), looking no
         further than the first transition. None when the route has no walk step before it.
 
-        ``route`` is the list of ``PathStep`` from ``NativeHost.path``.
+        ``route`` is a sequence of ``PathStep``, as from ``NativeHost.path``.
         """
         chosen = None
         for step in route:
@@ -238,15 +313,22 @@ class SceneWalker:
         return chosen
 
 
+def _is_door(link: RouteLink, plane: int) -> bool:
+    """Whether ``link`` is a door that lands on ``plane``, just behind where it is taken."""
+    return (link.move_category == MOVE_DOORS and link.to_tile.plane == plane
+            and chebyshev(link.from_tile, link.to_tile) <= DOOR_MAX_TILES)
+
+
 def _opts(disabled_moves: int, exclude, exclude_loc_siblings: bool, avoid=None) -> dict:
-    """Only the options actually set, so a call with none keeps the host's old shape."""
+    """Only the options actually set, so a call with none keeps the host's old shape. The
+    iterables are copied: ``walk_to`` may plan twice with them."""
     opts: dict = {}
     if avoid is not None:
-        opts["avoid"] = avoid
+        opts["avoid"] = list(avoid)
     if disabled_moves:
         opts["disabled_moves"] = disabled_moves
     if exclude is not None:
-        opts["exclude"] = exclude
+        opts["exclude"] = list(exclude)
     if exclude_loc_siblings:
         opts["exclude_loc_siblings"] = True
     return opts

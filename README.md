@@ -201,9 +201,14 @@ launcher into `~/.botwithus/native/`) and exposes both a query and a blocking ex
 pathfinder runs on the Python side; `ctx.navigation` is a `SceneWalker` with two styles:
 
 - `walk_to(goal)` — query-first, called once per loop: queues a WALK toward the furthest
-  reachable step and returns whether you've arrived. Only walks *up to* the first transition:
-  there it returns `False` and queues nothing until you take the transition yourself (`plan(goal)`
-  returns it as a step) or call `walk(goal)`. When there
+  reachable step and returns whether you've arrived. It walks through open doors, but does not
+  open a shut one: it keeps clicking past it and logs once that it does not get through. Use
+  `walk(goal)` for shut doors. At any other transition (stairs, boats, teleports) it stops: it
+  returns `False`, queues nothing and logs once per transition, until you take the transition
+  yourself (`route(goal)` gives its `object_id` and `transition_index`) or call `walk(goal)`. To
+  rule teleports out, pass `disabled_moves=W.moves_mask(W.MOVE_TELEPORTS, W.MOVE_LODESTONES)`
+  (`botwithus.core.walk as W`). On a host without route links (see below) it stops at doors too,
+  and logs why once. When there
   is no tile to route from (see below) it returns `False`, with nothing planned or queued. So a
   `while not walk_to(goal)` loop waits rather than crashing: keep checking
   `ctx.is_stop_requested()` in it.

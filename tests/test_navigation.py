@@ -9,6 +9,7 @@ from botwithus.api.game import GameApi
 from botwithus.api.navigation import SceneWalker
 from botwithus.api.snapshot_types import Tile
 from botwithus.core import native as native_mod
+from botwithus.core import walk as W
 from botwithus.core.native import NativeHost, PathError, PathStep
 from botwithus.core.rpc import RpcClient
 from botwithus.core.snapshot import SnapshotView
@@ -84,12 +85,75 @@ def test_walk_delegates_to_native_executor():
     assert be.walk_cancelled is True
 
 
-def _transition(x, y, plane=0):
+GROUND = Tile(3200, 3200, 0)    # where the player stands
+STAIRS_UP = Tile(3200, 3200, 1)
+BOAT_LANDING = Tile(2956, 3146, 0)
+
+
+class _LinkNative(FakeNative):
+    """A bwu_host with route links. ``route`` mixes walk steps and links; a link's own step
+    carries the tile it is taken from, as the planner's does. ``link_error`` plays a
+    worldwalker.dll without links."""
+
+    link_error = None
+
+    def __init__(self, route, tile=GROUND, server_tick=1, **kw):
+        super().__init__(path=[_step(leg) for leg in route], **kw)
+        self.route = route
+        self.plans = []
+        self.stand(tile, server_tick)
+
+    def stand(self, tile, server_tick):
+        self._snapshot = build_snapshot(self_tile=(tile.x, tile.y, tile.plane),
+                                        server_tick=server_tick)
+
+    def snapshot_bytes(self, handle):
+        return self._snapshot
+
+    def walk_options_supported(self, handle):
+        return True
+
+    def path(self, handle, x, y, plane=0, **opts):
+        self.plans.append(("path", opts))
+        return super().path(handle, x, y, plane)
+
+    def path_route(self, handle, x, y, plane=0, **opts):
+        self.plans.append(("path_route", opts))
+        if self.link_error is not None:
+            raise RuntimeError(self.link_error)
+        links = [dict(leg, step_index=i) for i, leg in enumerate(self.route) if "to" in leg]
+        return {"steps": [_step(leg) for leg in self.route], "links": links}
+
+
+class _NoLinkNative(_LinkNative):
+    path_route = None
+
+
+def _step(leg):
+    if "to" not in leg:
+        return leg
+    x, y, plane = leg["from"]
     return {"kind": 1, "plane": plane, "x": x, "y": y}
 
 
-def _walk_to(path, goal, **kwargs):
-    """``walk_to``'s answer for ``path`` from (3200, 3200, 0), and the tiles it clicked."""
+def _link(category, to, start=GROUND, index=7, origin=W.TX_ORIGIN_LOC, name=""):
+    return {"transition_index": index, "kind": 0, "move_category": category, "origin": origin,
+            "object_id": 100 + index, "from": (start.x, start.y, start.plane),
+            "to": (to.x, to.y, to.plane), "code": "", "name": name}
+
+
+def _door(to, start=GROUND, index=7):
+    return _link(W.MOVE_DOORS, to, start, index)
+
+
+STAIRS = _link(W.MOVE_PLANE, STAIRS_UP)
+BOAT = _link(W.MOVE_CHARTERS, BOAT_LANDING)
+TELEPORT = _link(W.MOVE_LODESTONES, Tile(3233, 3221, 0), origin=W.TX_ORIGIN_GLOBAL,
+                 name="Lumbridge lodestone")
+
+
+def _walker(route, native=_LinkNative):
+    """A walker over ``route`` for a player at GROUND, its backend, and the tiles it clicks."""
     clicked = []
 
     def responder(method, params):
@@ -97,29 +161,133 @@ def _walk_to(path, goal, **kwargs):
             clicked.append((params["param2"], params["param3"]))
         return {}
 
-    _host, nav = _setup(path, responder=responder)
-    return nav.walk_to(goal, **kwargs), clicked
+    be = native(route, responder=responder)
+    native_mod.set_backend(be)
+    host = NativeHost.attach(4242)
+    game = GameApi(RpcClient(host), lambda: SnapshotView(host.snapshot_bytes()))
+    return be, SceneWalker(game, host), clicked
 
 
-def test_walk_to_clicks_nothing_past_a_route_that_starts_with_stairs():
-    path = [_transition(3201, 3200, 1), {**_walk(3205, 3200), "plane": 1}]
-    assert _walk_to(path, Tile(3205, 3200, 1)) == (False, [])
+def _walk_to(route, goal, native=_LinkNative):
+    """``walk_to``'s answer for ``route`` from GROUND, and the tiles it clicked."""
+    _be, nav, clicked = _walker(route, native)
+    return nav.walk_to(goal), clicked
 
 
-def test_walk_to_clicks_nothing_past_a_boat_with_only_far_steps_behind_it():
-    assert _walk_to([_transition(2956, 3146), _walk(2950, 3150)], Tile(2950, 3150, 0)) == (False, [])
+def _warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.name == "botwithus.api.navigation"]
+
+
+@pytest.mark.parametrize("route", [
+    [STAIRS, {**_walk(3205, 3200), "plane": 1}],
+    [BOAT, _walk(2950, 3150)],
+    [TELEPORT, _walk(3205, 3203)],
+    [_door(Tile(3200, 3201, 1)), _walk(3205, 3203)],    # changes floor
+    [_door(Tile(3204, 3200, 0)), _walk(3205, 3203)],    # lands too far away
+], ids=["stairs", "boat", "teleport", "door to another floor", "door landing far away"])
+def test_walk_to_stops_at_a_transition_that_is_no_door_and_says_so_once(route, caplog):
+    _be, nav, clicked = _walker(route)
+    goal = Tile(3205, 3203, route[-1]["plane"])
+    assert [nav.walk_to(goal) for _ in range(3)] == [False] * 3
+    assert clicked == []
+    assert len(_warnings(caplog)) == 1 and "transition 7" in caplog.text
 
 
 def test_walk_to_walks_up_to_the_transition_and_no_further():
-    path = [_walk(3203, 3200), _transition(3204, 3200), _walk(3206, 3200)]
-    assert _walk_to(path, Tile(3206, 3200, 0)) == (False, [(3203, 3200)])
+    route = [_walk(3203, 3200), _link(W.MOVE_PLANE, Tile(3203, 3200, 1), Tile(3203, 3200, 0)),
+             _walk(3206, 3200)]
+    assert _walk_to(route, Tile(3206, 3200, 0)) == (False, [(3203, 3200)])
 
 
 def test_walk_to_walks_to_a_first_step_out_of_reach_before_a_transition():
-    path = [_walk(3220, 3200), _transition(3221, 3200), _walk(3206, 3200)]
-    assert _walk_to(path, Tile(3206, 3200, 0)) == (False, [(3220, 3200)])
+    route = [_walk(3220, 3200), _door(Tile(3221, 3200, 0), Tile(3220, 3200, 0)),
+             _walk(3206, 3200)]
+    assert _walk_to(route, Tile(3206, 3200, 0)) == (False, [(3220, 3200)])
 
 
-@pytest.mark.parametrize("path", [[], [_transition(3200, 3200, 1)]])
-def test_walk_to_never_arrives_on_the_floor_below_the_goal(path):
-    assert _walk_to(path, Tile(3200, 3200, 1)) == (False, [])
+@pytest.mark.parametrize("route", [[], [STAIRS]], ids=["no steps", "stairs"])
+def test_walk_to_never_arrives_on_the_floor_below_the_goal(route):
+    assert _walk_to(route, STAIRS_UP) == (False, [])
+
+
+def test_walk_to_walks_through_a_door_to_the_furthest_step_in_reach():
+    route = [_door(Tile(3201, 3200, 0)), _walk(3205, 3200), _walk(3210, 3200), _walk(3220, 3200)]
+    assert _walk_to(route, Tile(3220, 3200, 0)) == (False, [(3210, 3200)])
+
+
+def test_walk_to_walks_through_a_door_to_the_tile_behind_it_when_no_walk_follows():
+    assert _walk_to([_door(Tile(3203, 3200, 0))], Tile(3203, 3200, 0)) == (False, [(3203, 3200)])
+
+
+def test_walk_to_walks_through_two_doors_in_a_row():
+    behind = Tile(3201, 3200, 0)
+    route = [_door(behind), _door(Tile(3202, 3200, 0), behind, index=8), _walk(3206, 3200)]
+    assert _walk_to(route, Tile(3206, 3200, 0)) == (False, [(3206, 3200)])
+
+
+@pytest.mark.parametrize("between, clicked", [([], (3201, 3200)), ([_walk(3203, 3200)], (3203, 3200))],
+                         ids=["at the door", "further on"])
+def test_walk_to_goes_through_a_door_but_stops_at_the_stairs_behind_it(between, clicked):
+    foot = Tile(*clicked, 0)
+    stairs = _link(W.MOVE_PLANE, Tile(*clicked, 1), foot, index=8)
+    route = [_door(Tile(3201, 3200, 0)), *between, stairs, _walk(3206, 3200)]
+    assert _walk_to(route, Tile(3206, 3200, 0)) == (False, [clicked])
+
+
+@pytest.mark.parametrize("native, link_error", [
+    (_NoLinkNative, None),
+    (_LinkNative, "this worldwalker.dll has no ww_path_links: cannot list route links"),
+], ids=["old bwu_host", "old worldwalker.dll"])
+def test_walk_to_without_route_links_stops_at_a_door_and_says_why_once(native, link_error, caplog):
+    be, nav, clicked = _walker([_door(Tile(3201, 3200, 0)), _walk(3205, 3200)], native)
+    be.link_error = link_error
+    assert [nav.walk_to(Tile(3205, 3200, 0)) for _ in range(3)] == [False] * 3
+    assert clicked == []
+    assert len(_warnings(caplog)) == 1 and "cannot tell which is a door" in caplog.text
+
+
+def test_walk_to_passes_a_path_error_of_its_second_plan_on():
+    be, nav, _clicked = _walker([_door(Tile(3201, 3200, 0))])
+    be.link_error = "no route"
+    with pytest.raises(PathError, match="no route"):
+        nav.walk_to(Tile(3205, 3200, 0))
+
+
+def test_walk_to_passes_the_options_to_both_plans():
+    be, nav, _clicked = _walker([_door(Tile(3201, 3200, 0)), _walk(3205, 3200)])
+    nav.walk_to(Tile(3205, 3200, 0), disabled_moves=0x60, exclude=iter([5]),
+                exclude_loc_siblings=True, avoid=iter([W.Area(1, 1, 2, 2)]))
+    want = {"disabled_moves": 0x60, "exclude": [5], "exclude_loc_siblings": True,
+            "avoid": [(-1, 1, 1, 2, 2)]}
+    assert be.plans == [("path", want), ("path_route", want)]
+
+
+def test_walk_to_plans_once_when_the_route_starts_with_a_walk():
+    be, nav, _clicked = _walker([_walk(3205, 3200)])
+    nav.walk_to(Tile(3205, 3200, 0))
+    assert [name for name, _ in be.plans] == ["path"]
+
+
+def test_walk_to_says_once_that_it_does_not_get_through_a_shut_door(caplog):
+    goal = Tile(3205, 3200, 0)
+    be, nav, clicked = _walker([_door(Tile(3201, 3200, 0)), _walk(3205, 3200)])
+    for tick in range(1, 11):
+        be.stand(GROUND, tick)
+        assert nav.walk_to(goal) is False
+    assert _warnings(caplog) == []
+    for tick in (11, 12):
+        be.stand(GROUND, tick)
+        assert nav.walk_to(goal) is False
+    assert len(_warnings(caplog)) == 1 and "may be shut" in caplog.text
+    assert clicked == [(3205, 3200)] * 12       # it keeps trying: someone may open the door
+
+
+def test_walk_to_does_not_call_a_door_shut_on_the_next_trip_through_it(caplog):
+    goal = Tile(3205, 3200, 0)
+    be, nav, _clicked = _walker([_door(Tile(3201, 3200, 0)), _walk(3205, 3200)])
+    assert nav.walk_to(goal) is False
+    be.stand(goal, 5)
+    assert nav.walk_to(goal) is True
+    be.stand(GROUND, 500)
+    assert nav.walk_to(goal) is False
+    assert _warnings(caplog) == []
