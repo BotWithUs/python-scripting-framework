@@ -10,7 +10,7 @@ from botwithus.api.navigation import SceneWalker
 from botwithus.api.snapshot_types import Tile
 from botwithus.core import native as native_mod
 from botwithus.core import walk as W
-from botwithus.core.native import NativeHost, PathError, PathStep
+from botwithus.core.native import NativeHost, PathError, PathStep, WalkOptionsUnsupported
 from botwithus.core.rpc import RpcClient
 from botwithus.core.snapshot import SnapshotView
 
@@ -96,6 +96,7 @@ class _LinkNative(FakeNative):
     worldwalker.dll without links."""
 
     link_error = None
+    mask_error = None   # what a plan with disabled_moves raises
 
     def __init__(self, route, tile=GROUND, server_tick=1, **kw):
         super().__init__(path=[_step(leg) for leg in route], **kw)
@@ -113,12 +114,18 @@ class _LinkNative(FakeNative):
     def walk_options_supported(self, handle):
         return True
 
+    def _refuse(self, opts):
+        if opts.get("disabled_moves") and self.mask_error is not None:
+            raise RuntimeError(self.mask_error)
+
     def path(self, handle, x, y, plane=0, **opts):
         self.plans.append(("path", opts))
+        self._refuse(opts)
         return super().path(handle, x, y, plane)
 
     def path_route(self, handle, x, y, plane=0, **opts):
         self.plans.append(("path_route", opts))
+        self._refuse(opts)
         if self.link_error is not None:
             raise RuntimeError(self.link_error)
         links = [dict(leg, step_index=i) for i, leg in enumerate(self.route) if "to" in leg]
@@ -127,6 +134,10 @@ class _LinkNative(FakeNative):
 
 class _NoLinkNative(_LinkNative):
     path_route = None
+
+
+class _NoOptionsNative(_NoLinkNative):
+    walk_options_supported = None
 
 
 def _step(leg):
@@ -255,9 +266,9 @@ def test_walk_to_passes_a_path_error_of_its_second_plan_on():
 
 def test_walk_to_passes_the_options_to_both_plans():
     be, nav, _clicked = _walker([_door(Tile(3201, 3200, 0)), _walk(3205, 3200)])
-    nav.walk_to(Tile(3205, 3200, 0), disabled_moves=0x60, exclude=iter([5]),
+    nav.walk_to(Tile(3205, 3200, 0), disabled_moves=W.moves_mask(W.MOVE_CHARTERS), exclude=iter([5]),
                 exclude_loc_siblings=True, avoid=iter([W.Area(1, 1, 2, 2)]))
-    want = {"disabled_moves": 0x60, "exclude": [5], "exclude_loc_siblings": True,
+    want = {"disabled_moves": 0x460, "exclude": [5], "exclude_loc_siblings": True,
             "avoid": [(-1, 1, 1, 2, 2)]}
     assert be.plans == [("path", want), ("path_route", want)]
 
@@ -290,4 +301,70 @@ def test_walk_to_does_not_call_a_door_shut_on_the_next_trip_through_it(caplog):
     assert nav.walk_to(goal) is True
     be.stand(GROUND, 500)
     assert nav.walk_to(goal) is False
+    assert _warnings(caplog) == []
+
+
+NO_TELEPORTS = {"disabled_moves": (1 << W.MOVE_TELEPORTS) | (1 << W.MOVE_LODESTONES)}
+CANNOT_MASK = ("this worldwalker.dll has no masked entry point: cannot apply disabled_moves;"
+               " update worldwalker.dll")
+
+
+@pytest.mark.parametrize("own", [
+    0, W.moves_mask(W.MOVE_CHARTERS), W.moves_mask(W.MOVE_LODESTONES, W.MOVE_DOORS),
+    W.RESTRICT_FREE_TO_PLAY,
+], ids=["none", "charters", "lodestones and doors", "free to play"])
+def test_walk_to_plans_without_teleports_and_keeps_the_callers_mask(own):
+    be, nav, _clicked = _walker([_walk(3205, 3200)])
+    nav.walk_to(Tile(3205, 3200, 0), disabled_moves=own)
+    assert be.plans == [("path", {"disabled_moves": own | NO_TELEPORTS["disabled_moves"]})]
+
+
+def test_only_walk_to_plans_without_teleports():
+    be, nav, _clicked = _walker([_walk(3205, 3200)])
+    nav.plan(Tile(3205, 3200, 0))
+    nav.route(Tile(3205, 3200, 0))
+    assert be.plans == [("path", {}), ("path_route", {})]
+
+
+def test_walk_to_on_a_worldwalker_without_a_mask_plans_as_before(caplog):
+    be, nav, clicked = _walker([TELEPORT, _walk(3205, 3203)])
+    be.mask_error = CANNOT_MASK
+    assert [nav.walk_to(Tile(3205, 3203, 0)) for _ in range(2)] == [False] * 2
+    assert clicked == []
+    # Refused once, then not asked again.
+    assert be.plans == [("path", NO_TELEPORTS)] + [("path", {}), ("path_route", {})] * 2
+    assert len(_warnings(caplog)) == 1 and "Lumbridge lodestone" in caplog.text
+
+
+def test_walk_to_still_refuses_the_callers_own_mask_loudly():
+    be, nav, _clicked = _walker([_walk(3205, 3203)])
+    be.mask_error = CANNOT_MASK
+    with pytest.raises(WalkOptionsUnsupported):
+        nav.walk_to(Tile(3205, 3203, 0), disabled_moves=1)
+
+
+def test_walk_to_on_a_host_without_walk_options_stops_at_a_teleport(caplog):
+    be, nav, clicked = _walker([TELEPORT, _walk(3205, 3203)], _NoOptionsNative)
+    assert [nav.walk_to(Tile(3205, 3203, 0)) for _ in range(2)] == [False] * 2
+    assert clicked == [] and be.plans == [("path", {})] * 2
+    assert len(_warnings(caplog)) == 1
+
+
+def test_walk_to_says_once_that_only_a_teleport_leads_to_the_goal(caplog):
+    be, nav, clicked = _walker([TELEPORT, _walk(3205, 3203)])
+    be.mask_error = "no route"
+    for _ in range(3):
+        with pytest.raises(PathError, match="no route"):
+            nav.walk_to(Tile(3205, 3203, 0))
+    # One more plan for the goal, not one per call.
+    assert be.plans == [("path", NO_TELEPORTS), ("path", {})] + [("path", NO_TELEPORTS)] * 2
+    assert clicked == []
+    assert len(_warnings(caplog)) == 1 and "only a teleport leads there" in caplog.text
+
+
+def test_walk_to_does_not_blame_teleports_when_there_is_no_route_at_all(caplog):
+    be, nav, _clicked = _walker([])
+    be._path = "__error__:no route"
+    with pytest.raises(PathError, match="no route"):
+        nav.walk_to(Tile(3205, 3203, 0))
     assert _warnings(caplog) == []

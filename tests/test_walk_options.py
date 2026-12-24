@@ -114,7 +114,8 @@ def test_scene_walker_passes_options_through():
     assert be.option_calls == [
         ("path", {"exclude": [5]}), ("walk", {"exclude": [5]}),
         ("walk_ex", {"exclude": [5], "exclude_loc_siblings": True}),
-        ("walk_start", {"disabled_moves": 0x80000000}), ("path", {"exclude": [5]})]
+        ("walk_start", {"disabled_moves": 0x80000000}),
+        ("path", {"exclude": [5], "disabled_moves": 0x60})]  # walk_to: never a teleport
     assert nav.has_options and nav.options_supported()
 
 

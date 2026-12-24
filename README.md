@@ -203,12 +203,13 @@ pathfinder runs on the Python side; `ctx.navigation` is a `SceneWalker` with two
 - `walk_to(goal)` — query-first, called once per loop: queues a WALK toward the furthest
   reachable step and returns whether you've arrived. It walks through open doors, but does not
   open a shut one: it keeps clicking past it and logs once that it does not get through. Use
-  `walk(goal)` for shut doors. At any other transition (stairs, boats, teleports) it stops: it
-  returns `False`, queues nothing and logs once per transition, until you take the transition
-  yourself (`route(goal)` gives its `object_id` and `transition_index`) or call `walk(goal)`. To
-  rule teleports out, pass `disabled_moves=W.moves_mask(W.MOVE_TELEPORTS, W.MOVE_LODESTONES)`
-  (`botwithus.core.walk as W`). On a host without route links (see below) it stops at doors too,
-  and logs why once. When there
+  `walk(goal)` for shut doors. At any other transition (stairs, boats) it stops: it returns
+  `False`, queues nothing and logs once per transition, until you take the transition yourself
+  (`route(goal, disabled_moves=GLOBAL_TELEPORTS)` gives its `object_id` and `transition_index`;
+  the mask is in `botwithus.api.navigation`) or call `walk(goal)`. It always plans without spell,
+  item and lodestone teleports, on top of your own `disabled_moves`, because it never takes one:
+  a goal only a teleport leads to raises `PathError`, and is logged once. On a host without walk options it stops at a teleport, and on one without route links (see
+  below for both) it stops at doors too, and logs why once. When there
   is no tile to route from (see below) it returns `False`, with nothing planned or queued. So a
   `while not walk_to(goal)` loop waits rather than crashing: keep checking
   `ctx.is_stop_requested()` in it.

@@ -9,8 +9,8 @@ Two styles:
 
 - ``walk_to(goal)`` -- query-first, called once per script loop: it advances one step toward
   the goal and returns whether the goal has been reached, so a script paces it with
-  ``ctx.sleep_ticks``. It walks through open doors and only *walks up to* any other transition
-  (stairs/boats/teleports).
+  ``ctx.sleep_ticks``. It plans without teleports, walks through open doors and only *walks up
+  to* any other transition (stairs/boats).
 - ``walk(goal)`` -- BLOCKING full walk through the native executor (``bwu_walk_run`` ->
   ``ww_executor_run``): walks the route and *executes* its transitions, returning on arrival.
   Cancel it from another thread with ``cancel``.
@@ -43,9 +43,11 @@ from .entities import chebyshev
 from .game import GameApi
 from .snapshot_types import Tile
 from .world import position_of
-from ..core.native import NativeUnavailable, PathError, Route, WalkOptionsUnsupported
+from ..core.native import (
+    NativeUnavailable, NotInGameError, PathError, Route, WalkOptionsUnsupported)
 from ..core.snapshot import SnapshotView
-from ..core.walk import MOVE_DOORS, Area, RouteLink
+from ..core.walk import (
+    MOVE_DOORS, MOVE_LODESTONES, MOVE_TELEPORTS, Area, RouteLink, moves_mask)
 
 _log = logging.getLogger(__name__)
 
@@ -56,12 +58,16 @@ NO_START_TILE = "not in game: no tile yet"
 DOOR_MAX_TILES = 3
 # Server ticks after walk_to first clicked through a door at which, still at it, it says so.
 DOOR_PATIENCE_TICKS = 10
+# The teleports usable from anywhere: spells and items, and lodestones. walk_to never takes one.
+GLOBAL_TELEPORTS = moves_mask(MOVE_TELEPORTS, MOVE_LODESTONES)
 
 
 class SceneWalker:
     def __init__(self, game: GameApi, host) -> None:
         self._game = game
         self._host = host  # a NativeHost: .path(x, y, plane) -> list[PathStep]
+        self._cannot_mask = False   # worldwalker.dll refused walk_to's teleport mask
+        self._checked_goals: set[Tile] = set()  # goals without a route, tried with teleports once
         self._has_warned_no_links = False
         self._warned_transitions: set[int] = set()  # transition indices walk_to stopped at
         # (goal, door's transition index) -> server tick walk_to first clicked through it.
@@ -204,10 +210,16 @@ class SceneWalker:
         behind it. It never opens a door: a shut one it keeps clicking past, and says so in the
         log once. :meth:`walk` opens doors.
 
-        It walks up to any other transition (stairs, boat, teleport) and no further: there it
+        It never takes a teleport, so it plans without spell, item and lodestone teleports,
+        whatever ``disabled_moves`` says; what the caller switches off stays off too. A goal only
+        a teleport leads to has no route: ``PathError``, with one line in the log. A host without
+        walk options plans with teleports, and it stops at one as at a boat.
+
+        It walks up to any other transition (stairs, boat) and no further: there it
         returns False and queues nothing, logging once per transition, until the caller has
-        taken the transition (:meth:`route` gives its object id and transition index) or used
-        :meth:`walk`. On a host without route links that goes for doors too.
+        taken the transition or used :meth:`walk`. :meth:`route` with
+        ``disabled_moves=GLOBAL_TELEPORTS`` gives its object id and transition index.
+        On a host without route links it stops at doors too.
 
         False, with nothing planned or queued, when there is no tile to route from: no player in
         the frame, or a player with no tile. Not there yet, so call it again.
@@ -224,7 +236,7 @@ class SceneWalker:
             return False  # let the current walk resolve before re-issuing
 
         opts = _opts(disabled_moves, exclude, exclude_loc_siblings, avoid)
-        steps = self._host.path(goal.x, goal.y, goal.plane, **opts)
+        steps, opts = self._plan_without_teleports(goal, opts)
         if steps and not steps[0].is_walk:
             target = self._target_through_doors(goal, frame, step_reach, opts)
         else:
@@ -240,6 +252,37 @@ class SceneWalker:
     def _require_start_tile(self) -> None:
         if not self._has_start_tile():
             raise PathError(NO_START_TILE)
+
+    def _plan_without_teleports(self, goal: Tile, opts: dict):
+        """The steps to ``goal`` without the teleports usable from anywhere, and the options they
+        were planned with: ``opts`` unchanged on a host or worldwalker.dll that has no mask."""
+        def path(options: dict):
+            return self._host.path(goal.x, goal.y, goal.plane, **options)
+
+        if self._cannot_mask or not self._host.has_walk_options:
+            return path(opts), opts
+        masked = {**opts, "disabled_moves": opts.get("disabled_moves", 0) | GLOBAL_TELEPORTS}
+        try:
+            return path(masked), masked
+        except WalkOptionsUnsupported:
+            steps = path(opts)  # raises again when it was the caller's own option
+            self._cannot_mask = True
+            return steps, opts
+        except NotInGameError:
+            raise
+        except PathError:
+            if goal not in self._checked_goals:
+                self._checked_goals.add(goal)
+                self._warn_if_only_by_teleport(goal, opts)
+            raise
+
+    def _warn_if_only_by_teleport(self, goal: Tile, opts: dict) -> None:
+        try:
+            self._host.path(goal.x, goal.y, goal.plane, **opts)
+        except PathError:
+            return
+        _log.warning("walk_to has no route to %s: only a teleport leads there, and it takes none."
+                     " Use walk(goal)", goal)
 
     def _target_through_doors(self, goal: Tile, frame: SnapshotView, step_reach: int, opts: dict):
         """The tile to click when the route starts with a transition: behind the doors it starts

@@ -12,10 +12,6 @@ from __future__ import annotations
 
 from botwithus.api import (
     BotScript, Npcs, ScriptContext, Tile, bool_field, int_field, script_manifest)
-from botwithus.core import walk as W
-
-# walk_to stops at a teleport, so plan without them.
-ON_FOOT = W.moves_mask(W.MOVE_TELEPORTS, W.MOVE_LODESTONES)
 
 
 @script_manifest(name="Example", version="1.1", author="botwithus",
@@ -51,8 +47,7 @@ class Example(BotScript):
 
         nav = self.ctx.navigation
         if self.walk and nav is not None and not self.arrived:
-            self.arrived = nav.walk_to(
-                self.GOAL, radius=2, disabled_moves=ON_FOOT if nav.has_options else 0)
+            self.arrived = nav.walk_to(self.GOAL, radius=2)
             if self.arrived:
                 self.ctx.log.info("arrived at goal")
 
