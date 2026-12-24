@@ -6,7 +6,7 @@ so the walk-toward-goal logic is tested end to end without the pathfinder.
 import pytest
 
 from botwithus.api.game import GameApi
-from botwithus.api.navigation import SceneWalker
+from botwithus.api.navigation import LOG_GAP_TICKS, SceneWalker
 from botwithus.api.snapshot_types import Tile
 from botwithus.core import native as native_mod
 from botwithus.core import walk as W
@@ -368,3 +368,136 @@ def test_walk_to_does_not_blame_teleports_when_there_is_no_route_at_all(caplog):
     with pytest.raises(PathError, match="no route"):
         nav.walk_to(Tile(3205, 3203, 0))
     assert _warnings(caplog) == []
+
+
+DOOR_ROUTE = [_door(Tile(3201, 3200, 0)), _walk(3205, 3200)]
+BEHIND_DOOR = Tile(3205, 3200, 0)
+
+
+def _walk_to_at(be, nav, goal, ticks):
+    """One ``walk_to(goal)`` from GROUND at each of ``ticks``."""
+    for tick in ticks:
+        be.stand(GROUND, tick)
+        assert nav.walk_to(goal) is False
+
+
+def test_walk_to_does_not_call_a_door_shut_on_a_later_trip_when_the_first_never_arrived(caplog):
+    be, nav, _clicked = _walker(DOOR_ROUTE)
+    _walk_to_at(be, nav, BEHIND_DOOR, [1, 900])     # the script saw it was close enough itself
+    assert _warnings(caplog) == []
+
+
+def test_walk_to_does_not_call_a_door_shut_after_a_trip_elsewhere(caplog):
+    be, nav, _clicked = _walker(DOOR_ROUTE)
+    _walk_to_at(be, nav, BEHIND_DOOR, [1])
+    be.route = [_door(Tile(3199, 3200, 0), index=8), _walk(3195, 3200)]
+    be._path = [_step(leg) for leg in be.route]
+    _walk_to_at(be, nav, Tile(3195, 3200, 0), [5])
+    be.route = DOOR_ROUTE
+    be._path = [_step(leg) for leg in be.route]
+    _walk_to_at(be, nav, BEHIND_DOOR, [11, 61])
+    assert _warnings(caplog) == []
+
+
+def test_walk_to_reports_a_shut_door_after_an_earlier_trip_through_it(caplog):
+    be, nav, _clicked = _walker(DOOR_ROUTE)
+    _walk_to_at(be, nav, BEHIND_DOOR, [1])
+    _walk_to_at(be, nav, BEHIND_DOOR, range(900, 910))
+    assert _warnings(caplog) == []
+    _walk_to_at(be, nav, BEHIND_DOOR, range(910, 1000))
+    assert len(_warnings(caplog)) == 1 and "may be shut" in caplog.text
+
+
+def test_walk_to_reports_a_shut_door_again_on_a_later_stay(caplog):
+    be, nav, _clicked = _walker(DOOR_ROUTE)
+    _walk_to_at(be, nav, BEHIND_DOOR, range(1, 30))
+    _walk_to_at(be, nav, BEHIND_DOOR, range(900, 930))
+    assert len(_warnings(caplog)) == 2
+
+
+def test_walk_to_reports_a_shut_door_when_the_server_tick_starts_lower(caplog):
+    be, nav, _clicked = _walker(DOOR_ROUTE)
+    _walk_to_at(be, nav, BEHIND_DOOR, [100_000])
+    _walk_to_at(be, nav, BEHIND_DOOR, range(1, 200))
+    assert len(_warnings(caplog)) == 1 and "may be shut" in caplog.text
+
+
+def test_walk_to_reports_a_shut_door_on_the_way_to_a_goal_that_moves(caplog):
+    be, nav, _clicked = _walker(DOOR_ROUTE)
+    for tick in range(1, 31):
+        _walk_to_at(be, nav, Tile(3205 + tick, 3200, 0), [tick])
+    assert len(_warnings(caplog)) == 1 and "may be shut" in caplog.text
+
+
+def test_walk_to_logs_a_stop_again_for_another_goal_and_for_the_first_one_after_it(caplog):
+    be, nav, _clicked = _walker([STAIRS])
+    first, second = STAIRS_UP, Tile(3210, 3200, 1)
+    for start, goal in ((1, first), (100, second), (200, first)):
+        _walk_to_at(be, nav, goal, range(start, start + 90))
+    assert len(_warnings(caplog)) == 3
+
+
+def test_walk_to_logs_a_stop_for_a_goal_set_right_after_another_once_the_gap_is_over(caplog):
+    be, nav, _clicked = _walker([STAIRS])
+    _walk_to_at(be, nav, STAIRS_UP, [1])
+    _walk_to_at(be, nav, Tile(3210, 3200, 1), range(2, 1 + LOG_GAP_TICKS))
+    assert len(_warnings(caplog)) == 1
+    _walk_to_at(be, nav, Tile(3210, 3200, 1), range(1 + LOG_GAP_TICKS, 200))
+    assert len(_warnings(caplog)) == 2
+
+
+def test_walk_to_logs_a_stop_when_the_server_tick_starts_lower(caplog):
+    be, nav, _clicked = _walker([STAIRS])
+    _walk_to_at(be, nav, STAIRS_UP, [100_000])
+    _walk_to_at(be, nav, Tile(3210, 3200, 1), [1])
+    assert len(_warnings(caplog)) == 2
+
+
+def test_walk_to_does_not_log_every_call_for_a_goal_that_moves_every_call(caplog):
+    be, nav, _clicked = _walker([STAIRS])
+    for tick in range(1, 201):
+        _walk_to_at(be, nav, Tile(3200 + tick, 3200, 1), [tick])
+    assert len(_warnings(caplog)) == 200 // LOG_GAP_TICKS
+
+
+def test_walk_to_does_not_plan_twice_every_call_for_a_teleport_only_goal_that_moves(caplog):
+    be, nav, _clicked = _walker([TELEPORT])
+    be.mask_error = "no route"
+    for tick in range(1, 201):
+        be.stand(GROUND, tick)
+        with pytest.raises(PathError):
+            nav.walk_to(Tile(3200 + tick, 3203, 0))
+    assert len(_warnings(caplog)) == 200 // LOG_GAP_TICKS
+    assert be.plans.count(("path", {})) == 200 // LOG_GAP_TICKS
+
+
+def _state_size(value):
+    """How many objects ``value`` holds in its containers and in this module's own objects."""
+    if isinstance(value, (set, frozenset, list, tuple)):
+        return 1 + sum(_state_size(item) for item in value)
+    if isinstance(value, dict):
+        return 1 + sum(_state_size(item) for pair in value.items() for item in pair)
+    if type(value).__module__ == SceneWalker.__module__:
+        return _state_size(vars(value))
+    return 1
+
+
+@pytest.mark.parametrize("route, mask_error", [
+    (DOOR_ROUTE, None), ([STAIRS], None), ([TELEPORT], "no route"),
+], ids=["door", "stairs", "no route"])
+def test_walk_to_keeps_no_state_per_goal(route, mask_error):
+    be, nav, _clicked = _walker(route)
+    be.mask_error = mask_error
+    sizes = []
+    for i in range(3_000):
+        if be.route[0]["transition_index"] == 7:    # another door or stairs for each goal, too
+            be.route = [dict(route[0], transition_index=1_000 + i), *route[1:]]
+        be.stand(GROUND, 1 + i * 100)
+        try:
+            nav.walk_to(Tile(3205 + i, 3300, 0))
+        except PathError:
+            assert mask_error is not None
+        be.route = route
+        sizes.append(_state_size({k: v for k, v in vars(nav).items()
+                                  if k not in ("_game", "_host")}))
+    assert sizes[-1] == sizes[0]

@@ -56,10 +56,33 @@ NO_START_TILE = "not in game: no tile yet"
 
 # A door lands this close to where it is taken. The door category also holds a few longer passages.
 DOOR_MAX_TILES = 3
-# Server ticks after walk_to first clicked through a door at which, still at it, it says so.
+# Server ticks after walk_to first clicked through a door at which, still at it, it says so. A
+# longer pause between two calls at the door starts the count again.
 DOOR_PATIENCE_TICKS = 10
+# Server ticks between two log lines of one kind, for a goal that changes on every call.
+LOG_GAP_TICKS = 50
 # The teleports usable from anywhere: spells and items, and lodestones. walk_to never takes one.
 GLOBAL_TELEPORTS = moves_mask(MOVE_TELEPORTS, MOVE_LODESTONES)
+
+
+class _LogOnce:
+    """Lets one kind of log line through once per subject, and at most every ``LOG_GAP_TICKS``.
+    A line held back by the gap is due later, if its subject still is."""
+
+    def __init__(self) -> None:
+        self._subject: Any = None
+        self._tick: int | None = None   # server tick of the last line
+
+    def forget_subject(self) -> None:
+        self._subject = None
+
+    def is_due(self, subject: Any, tick: int) -> bool:
+        if subject == self._subject:
+            return False
+        if self._tick is not None and 0 <= tick - self._tick < LOG_GAP_TICKS:
+            return False
+        self._subject, self._tick = subject, tick
+        return True
 
 
 class SceneWalker:
@@ -67,11 +90,12 @@ class SceneWalker:
         self._game = game
         self._host = host  # a NativeHost: .path(x, y, plane) -> list[PathStep]
         self._cannot_mask = False   # worldwalker.dll refused walk_to's teleport mask
-        self._checked_goals: set[Tile] = set()  # goals without a route, tried with teleports once
         self._has_warned_no_links = False
-        self._warned_transitions: set[int] = set()  # transition indices walk_to stopped at
-        # (goal, door's transition index) -> server tick walk_to first clicked through it.
-        self._doors_tried: dict[tuple[Tile, int], int] = {}
+        self._goal: Tile | None = None  # walk_to's current goal; the two below are about it
+        self._stop_log = _LogOnce()     # by the transition index walk_to stopped at
+        self._teleport_check = _LogOnce()   # by the goal without a route, tried with teleports
+        # The door walk_to last clicked through: transition index, first and last server tick at it.
+        self._door: tuple[int, int, int] | None = None
 
     # Every method taking a goal also takes the walk plan options, keyword-only:
     # disabled_moves (walk.moves_mask(...)), exclude (transition indices),
@@ -208,7 +232,7 @@ class SceneWalker:
         of the player (the game clamps a walk to its own reachable range), so repeated
         calls march the route. At a door on this floor it clicks on through to the route
         behind it. It never opens a door: a shut one it keeps clicking past, and says so in the
-        log once. :meth:`walk` opens doors.
+        log once while it stays there. :meth:`walk` opens doors.
 
         It never takes a teleport, so it plans without spell, item and lodestone teleports,
         whatever ``disabled_moves`` says; what the caller switches off stays off too. A goal only
@@ -216,27 +240,34 @@ class SceneWalker:
         walk options plans with teleports, and it stops at one as at a boat.
 
         It walks up to any other transition (stairs, boat) and no further: there it
-        returns False and queues nothing, logging once per transition, until the caller has
-        taken the transition or used :meth:`walk`. :meth:`route` with
-        ``disabled_moves=GLOBAL_TELEPORTS`` gives its object id and transition index.
-        On a host without route links it stops at doors too.
+        returns False and queues nothing until the caller has taken the transition or used
+        :meth:`walk`. :meth:`route` with ``disabled_moves=GLOBAL_TELEPORTS`` gives its object id
+        and transition index. On a host without route links it stops at doors too.
+
+        It logs such a stop once per goal and transition, and a goal only a teleport leads to once
+        per goal. Each of the two comes at most every ``LOG_GAP_TICKS``, so a goal that moves on
+        every call does not fill the log.
 
         False, with nothing planned or queued, when there is no tile to route from: no player in
         the frame, or a player with no tile. Not there yet, so call it again.
         """
+        if goal != self._goal:
+            self._goal = goal
+            self._stop_log.forget_subject()
+            self._teleport_check.forget_subject()
         frame = self._game.snapshot()
         me = frame.self_player
         if not me.has_tile:
             return False
         here = me.tile
         if chebyshev(here, goal) <= radius and here.plane == goal.plane:
-            self._doors_tried.clear()
+            self._door = None
             return True
         if me.moving:
             return False  # let the current walk resolve before re-issuing
 
         opts = _opts(disabled_moves, exclude, exclude_loc_siblings, avoid)
-        steps, opts = self._plan_without_teleports(goal, opts)
+        steps, opts = self._plan_without_teleports(goal, opts, frame.server_tick)
         if steps and not steps[0].is_walk:
             target = self._target_through_doors(goal, frame, step_reach, opts)
         else:
@@ -253,7 +284,7 @@ class SceneWalker:
         if not self._has_start_tile():
             raise PathError(NO_START_TILE)
 
-    def _plan_without_teleports(self, goal: Tile, opts: dict):
+    def _plan_without_teleports(self, goal: Tile, opts: dict, tick: int):
         """The steps to ``goal`` without the teleports usable from anywhere, and the options they
         were planned with: ``opts`` unchanged on a host or worldwalker.dll that has no mask."""
         def path(options: dict):
@@ -271,8 +302,7 @@ class SceneWalker:
         except NotInGameError:
             raise
         except PathError:
-            if goal not in self._checked_goals:
-                self._checked_goals.add(goal)
+            if self._teleport_check.is_due(goal, tick):
                 self._warn_if_only_by_teleport(goal, opts)
             raise
 
@@ -305,32 +335,33 @@ class SceneWalker:
                 break
             if not _is_door(links[index], here.plane):
                 if not doors:
-                    self._warn_stopped(links[index])
+                    self._warn_stopped(links[index], frame.server_tick)
                     return None
                 break
             doors.append(links[index])
         if doors:
-            self._warn_if_shut(goal, doors[0], frame.server_tick)
+            self._warn_if_shut(doors[0], frame.server_tick)
         behind = self._next_walk_target(route.steps[len(doors):], here, step_reach)
         if behind is None and doors:
             return doors[-1].to_tile.x, doors[-1].to_tile.y
         return behind
 
-    def _warn_stopped(self, link: RouteLink) -> None:
-        if link.transition_index in self._warned_transitions:
+    def _warn_stopped(self, link: RouteLink, tick: int) -> None:
+        if not self._stop_log.is_due(link.transition_index, tick):
             return
-        self._warned_transitions.add(link.transition_index)
         _log.warning("walk_to stopped at transition %d (%s) to %s: it walks through doors only."
                      " Take it yourself, or use walk(goal)", link.transition_index,
                      link.name or f"object {link.object_id}", link.to_tile)
 
-    def _warn_if_shut(self, goal: Tile, door: RouteLink, tick: int) -> None:
-        """Log once per door when ``walk_to`` is at it again long after it clicked through."""
-        first_tick = self._doors_tried.setdefault((goal, door.transition_index), tick)
-        if (tick - first_tick < DOOR_PATIENCE_TICKS
-                or door.transition_index in self._warned_transitions):
+    def _warn_if_shut(self, door: RouteLink, tick: int) -> None:
+        """Log when ``walk_to`` is still at a door long after it first clicked through: on the
+        call that crosses ``DOOR_PATIENCE_TICKS``, so once per stay."""
+        index, first, last = self._door or (door.transition_index, tick, tick)
+        if index != door.transition_index or not 0 <= tick - last <= DOOR_PATIENCE_TICKS:
+            first = last = tick
+        self._door = (door.transition_index, first, tick)
+        if not last - first < DOOR_PATIENCE_TICKS <= tick - first:
             return
-        self._warned_transitions.add(door.transition_index)
         _log.warning("walk_to does not get through the door at %s (object %d, transition %d); it"
                      " may be shut. walk_to does not open doors, walk(goal) does",
                      door.from_tile, door.object_id, door.transition_index)
