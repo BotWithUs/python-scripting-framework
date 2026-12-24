@@ -429,6 +429,44 @@ def test_walk_to_reports_a_shut_door_on_the_way_to_a_goal_that_moves(caplog):
     assert len(_warnings(caplog)) == 1 and "may be shut" in caplog.text
 
 
+def _shuttle(be, nav, goal, ticks):
+    """One ``walk_to(goal)`` at each of ``ticks``: every 12th finds the door first on the route,
+    the calls in between walk back to it from where the click behind it led."""
+    for tick in ticks:
+        be.route = DOOR_ROUTE if tick % 12 == 1 else [_walk(3200, 3200), *DOOR_ROUTE]
+        be._path = [_step(leg) for leg in be.route]
+        _walk_to_at(be, nav, goal, [tick])
+
+
+def test_walk_to_reports_a_shut_door_it_keeps_coming_back_to(caplog):
+    be, nav, _clicked = _walker(DOOR_ROUTE)
+    _shuttle(be, nav, BEHIND_DOOR, range(1, 13))
+    assert _warnings(caplog) == []
+    _shuttle(be, nav, BEHIND_DOOR, range(13, 301))
+    assert len(_warnings(caplog)) == 1 and "may be shut" in caplog.text
+
+
+def test_walk_to_does_not_call_a_door_shut_when_the_calls_paused_away_from_it(caplog):
+    be, nav, _clicked = _walker(DOOR_ROUTE)
+    _shuttle(be, nav, BEHIND_DOOR, [*range(1, 9), *range(20, 26)])
+    assert _warnings(caplog) == []
+
+
+@pytest.mark.parametrize("next_goal", [Tile(3206, 3200, 0), BEHIND_DOOR],
+                         ids=["another goal", "the first goal again"])
+def test_walk_to_does_not_call_a_door_shut_after_a_long_trip_beyond_it(caplog, next_goal):
+    be, nav, _clicked = _walker(DOOR_ROUTE)
+    _walk_to_at(be, nav, BEHIND_DOOR, [1])
+    be.route = [_walk(3205, 3200)]              # through it, and on, but never seen to arrive
+    be._path = [_step(leg) for leg in be.route]
+    _walk_to_at(be, nav, BEHIND_DOOR, range(2, 31))
+    _walk_to_at(be, nav, Tile(3195, 3200, 0), range(31, 35))
+    be.route = DOOR_ROUTE
+    be._path = [_step(leg) for leg in be.route]
+    _walk_to_at(be, nav, next_goal, range(35, 40))
+    assert _warnings(caplog) == []
+
+
 def test_walk_to_logs_a_stop_again_for_another_goal_and_for_the_first_one_after_it(caplog):
     be, nav, _clicked = _walker([STAIRS])
     first, second = STAIRS_UP, Tile(3210, 3200, 1)

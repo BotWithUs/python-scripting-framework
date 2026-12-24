@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from .actions import walk_to as _walk_action
@@ -56,8 +57,9 @@ NO_START_TILE = "not in game: no tile yet"
 
 # A door lands this close to where it is taken. The door category also holds a few longer passages.
 DOOR_MAX_TILES = 3
-# Server ticks after walk_to first clicked through a door at which, still at it, it says so. A
-# longer pause between two calls at the door starts the count again.
+# Server ticks after walk_to first clicked through a door at which, back at it or still there, it
+# says so. A longer pause between two calls for the same goal starts the count again, as does one
+# between two calls at the door for different goals.
 DOOR_PATIENCE_TICKS = 10
 # Server ticks between two log lines of one kind, for a goal that changes on every call.
 LOG_GAP_TICKS = 50
@@ -85,6 +87,27 @@ class _LogOnce:
         return True
 
 
+@dataclass
+class _DoorStay:
+    """The door ``walk_to`` last clicked through, and since when it has been trying to."""
+    index: int              # its transition index
+    since: int              # server tick of the first click
+    at_door: int            # server tick of the last call that found it first on the route
+    # Server tick of the last call, wherever the player stood. None once the goal changed or the
+    # calls paused: from then on only at_door tells whether the stay goes on.
+    last_call: int | None
+    is_logged: bool = False
+
+    def note_call(self, tick: int, is_same_goal: bool) -> None:
+        is_kept = (is_same_goal and self.last_call is not None
+                   and 0 <= tick - self.last_call <= DOOR_PATIENCE_TICKS)
+        self.last_call = tick if is_kept else None
+
+    def goes_on(self, index: int, tick: int) -> bool:
+        last = self.at_door if self.last_call is None else self.last_call
+        return index == self.index and 0 <= tick - last <= DOOR_PATIENCE_TICKS
+
+
 class SceneWalker:
     def __init__(self, game: GameApi, host) -> None:
         self._game = game
@@ -94,8 +117,7 @@ class SceneWalker:
         self._goal: Tile | None = None  # walk_to's current goal; the two below are about it
         self._stop_log = _LogOnce()     # by the transition index walk_to stopped at
         self._teleport_check = _LogOnce()   # by the goal without a route, tried with teleports
-        # The door walk_to last clicked through: transition index, first and last server tick at it.
-        self._door: tuple[int, int, int] | None = None
+        self._door: _DoorStay | None = None
 
     # Every method taking a goal also takes the walk plan options, keyword-only:
     # disabled_moves (walk.moves_mask(...)), exclude (transition indices),
@@ -232,7 +254,7 @@ class SceneWalker:
         of the player (the game clamps a walk to its own reachable range), so repeated
         calls march the route. At a door on this floor it clicks on through to the route
         behind it. It never opens a door: a shut one it keeps clicking past, and says so in the
-        log once while it stays there. :meth:`walk` opens doors.
+        log once while it does not get through. :meth:`walk` opens doors.
 
         It never takes a teleport, so it plans without spell, item and lodestone teleports,
         whatever ``disabled_moves`` says; what the caller switches off stays off too. A goal only
@@ -251,11 +273,13 @@ class SceneWalker:
         False, with nothing planned or queued, when there is no tile to route from: no player in
         the frame, or a player with no tile. Not there yet, so call it again.
         """
+        frame = self._game.snapshot()
+        if self._door is not None:
+            self._door.note_call(frame.server_tick, goal == self._goal)
         if goal != self._goal:
             self._goal = goal
             self._stop_log.forget_subject()
             self._teleport_check.forget_subject()
-        frame = self._game.snapshot()
         me = frame.self_player
         if not me.has_tile:
             return False
@@ -354,14 +378,16 @@ class SceneWalker:
                      link.name or f"object {link.object_id}", link.to_tile)
 
     def _warn_if_shut(self, door: RouteLink, tick: int) -> None:
-        """Log when ``walk_to`` is still at a door long after it first clicked through: on the
-        call that crosses ``DOOR_PATIENCE_TICKS``, so once per stay."""
-        index, first, last = self._door or (door.transition_index, tick, tick)
-        if index != door.transition_index or not 0 <= tick - last <= DOOR_PATIENCE_TICKS:
-            first = last = tick
-        self._door = (door.transition_index, first, tick)
-        if not last - first < DOOR_PATIENCE_TICKS <= tick - first:
+        """Log when ``walk_to`` is still at a door, or back at it, ``DOOR_PATIENCE_TICKS`` or more
+        after it first clicked through: once per stay."""
+        index = door.transition_index
+        if self._door is None or not self._door.goes_on(index, tick):
+            self._door = _DoorStay(index, since=tick, at_door=tick, last_call=tick)
+        stay = self._door
+        stay.at_door = stay.last_call = tick
+        if stay.is_logged or tick - stay.since < DOOR_PATIENCE_TICKS:
             return
+        stay.is_logged = True
         _log.warning("walk_to does not get through the door at %s (object %d, transition %d); it"
                      " may be shut. walk_to does not open doors, walk(goal) does",
                      door.from_tile, door.object_id, door.transition_index)
