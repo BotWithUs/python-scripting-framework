@@ -30,6 +30,10 @@
   `game.components(1092).with_option(...)` raised `TypeError`. An interface id now gives the query,
   and a list of `(iface, comp)` pairs still gives the batch.
 - **Docs: `find_component_at` takes raw screen pixels**, not client pixels as its docstring said.
+- **Fixed: entity server indices above 32767 read as negative (no protocol or host change).**
+  `LocalPlayer.target_index` and `Projectile.source_index` / `target_index` took the agent's 16-bit
+  field as signed, so an NPC at index 37244 came back as -28292 and `LocalCombat.target()` gave
+  `UnresolvedTarget` for it. They are now read unsigned, and -1 still means none.
 
 ## 1.1.0 — 2026-11-21
 
