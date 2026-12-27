@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-26
 
 - **`WalkResult.reason`: why a walk ended** (native-scripting-host `bwu_walk_reason`; detected
   by `NativeHost.has_walk_reason`, not the ABI version). It is a `WalkReason` (`ARRIVED`,
@@ -22,14 +22,25 @@
     missing component in place with `exists` False.
   - `ComponentQuery` gains `tree()`, `root()`, `with_kind` and `with_gameval`; `ComponentOps` gains
     `is_transmitting`.
-  - `ActionType.COMPONENT_DRAG` (5001) and `component_drag(source, target)`.
+  - `ActionType.COMPONENT_DRAG` (5001) and `component_drag(source, target)`, which raises
+    `ValueError` for a sub outside -1..32767 before anything is queued.
   - A component map without the `visible` / `visible_global` keys (an older agent) now takes both
     from `hidden`. `is_visible_global` used to read False there.
 - **Fixed: `game.components(1092)` is the component query again.** Two methods had that name and
   the later one, the batch read, replaced the query, so the documented
   `game.components(1092).with_option(...)` raised `TypeError`. An interface id now gives the query,
   and a list of `(iface, comp)` pairs still gives the batch.
+- **The agent's session plan: `game.session_pacing()` and `game.paced_delay(delay_ms)`**
+  (`botwithus.api.pacing`; no protocol or host change).
+  - `session_pacing()` returns a read-only `SessionPacing` (`active`, `held`, `next_press_in_ms`,
+    `planned_break`): whether the agent decides when actions are pressed, how long until the held
+    action's press, and the nearest `PlannedBreak`. It reads inactive on an agent without it.
+  - `paced_delay(delay_ms)` is the delay to return from `on_loop`: `delay_ms` while the agent does
+    not decide the timing, else the wait until its next planned press, at least 50 ms. A script's
+    own pacing then does not add to the agent's.
 - **Docs: `find_component_at` takes raw screen pixels**, not client pixels as its docstring said.
+- **Docs: `BreakStarted.fatigue` and `.risk` are reserved** and always read 0.0. `duration_seconds`
+  is the scheduled length in whole seconds, truncated.
 
 ## 1.1.0 — 2026-11-21
 

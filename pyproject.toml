@@ -1,6 +1,6 @@
 [project]
 name = "botwithus"
-version = "1.1.0"
+version = "1.2.0"
 description = "Write BotWithUs scripts in Python: game state, actions, events and walking, run by the BotWithUs native host (bwu_host)."
 readme = "README.md"
 requires-python = ">=3.11"
