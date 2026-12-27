@@ -24,10 +24,10 @@ _PRODUCER = _FIXTURE["layout"]
 _FAMILIES = ("SNAP_", "SZ_", "LP_", "NPC_", "PL_")
 
 
-def test_fixture_is_the_v25_producer_header():
-    assert _FIXTURE["protocol_version"] == 25
-    assert _FIXTURE["producer_sha"] == "412510a5bd307e3249941cb75e6f728ca5ebde86"
-    assert _FIXTURE["header_blob"] == "210cd099baf3789e46be27f1f4b5c698346f7033"
+def test_fixture_is_the_v26_producer_header():
+    assert _FIXTURE["protocol_version"] == 26
+    assert _FIXTURE["producer_sha"] == "dedade1dcb6aceb94046788689e793c943592203"
+    assert _FIXTURE["header_blob"] == "cefba65e6b586090fed6623d8df3d50113b0a6ba"
 
 
 def test_version_and_magic():
@@ -53,6 +53,8 @@ def test_name_flag_and_capacity_match_the_producer_header():
     assert L.PLAYER_NAME_CAP == _PRODUCER["PLAYER_NAME_CAP"]
     assert L.FLAG_MOVING == _PRODUCER["FLAG_MOVING"]
     assert L.FLAG_NAME_TRUNCATED == _PRODUCER["FLAG_NAME_TRUNCATED"]
+    assert L.FLAG_FOLLOWING_NPC == _PRODUCER["FLAG_FOLLOWING_NPC"]
+    assert L.FLAG_FOLLOWING_PLAYER == _PRODUCER["FLAG_FOLLOWING_PLAYER"]
 
 
 def _v25_snapshot_chain() -> dict[str, int]:
@@ -218,13 +220,19 @@ def test_location_entry_v20():
     assert L.LOC_RESOLVED_ID == 20
 
 
-def test_entity_rows_v25():
+def test_entity_rows_v26():
     # v21 appended orientation; v24 appended runEnergy/runWeight to LocalPlayer,
     # activeTypeId/combatLevel to NpcEntry and name[16] to PlayerEntry; v25 appended the server
-    # tile to LocalPlayer and PlayerEntry. Earlier fields stay.
-    assert (L.SZ_NPC_ENTRY, L.NPC_ORIENTATION, L.NPC_ACTIVE_TYPE_ID, L.NPC_COMBAT_LEVEL)         == (48, 36, 40, 44)
-    assert (L.SZ_PLAYER_ENTRY, L.PL_ORIENTATION, L.PL_NAME, L.PLAYER_NAME_CAP) == (56, 28, 32, 16)
-    assert (L.SZ_LOCAL_PLAYER, L.LP_ORIENTATION, L.LP_SKILL_COUNT) == (568, 32, 36)
+    # tile to LocalPlayer and PlayerEntry. v26 swapped orientation forward into the old i16
+    # followingIndex slot and widened followingIndex to i32 in the old orientation slot; no size
+    # moved.
+    assert (L.SZ_NPC_ENTRY, L.NPC_ORIENTATION, L.NPC_ACTIVE_TYPE_ID, L.NPC_COMBAT_LEVEL)         == (48, 14, 40, 44)
+    assert L.NPC_FOLLOWING_INDEX == 36
+    assert (L.SZ_PLAYER_ENTRY, L.PL_ORIENTATION, L.PL_NAME, L.PLAYER_NAME_CAP) == (56, 10, 32, 16)
+    assert L.PL_FOLLOWING_INDEX == 28
+    assert (L.SZ_LOCAL_PLAYER, L.LP_ORIENTATION, L.LP_SKILL_COUNT) == (568, 14, 36)
+    assert L.LP_FOLLOWING_INDEX == 32
+    assert (L.FLAG_FOLLOWING_NPC, L.FLAG_FOLLOWING_PLAYER) == (0x4, 0x8)
     assert (L.LP_RUN_ENERGY, L.LP_RUN_WEIGHT) == (552, 556)
     assert (L.LP_SERVER_TILE_X, L.LP_SERVER_TILE_Y, L.LP_SERVER_PLANE) == (560, 562, 564)
     assert (L.PL_SERVER_TILE_X, L.PL_SERVER_TILE_Y, L.PL_SERVER_PLANE) == (48, 50, 52)

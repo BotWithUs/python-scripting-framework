@@ -8,15 +8,18 @@ this package. This does, so the real ``snapshot_bytes`` / ``rpc_raw`` bytes reac
     set BWU_FAKE_EXPECT=rows|rpc|lobby|noself|zero|own0|unresolved
     bwu_host --py tests\\live\\v25_fake_agent_check.py
 
-    rows    fake_agent --version 25
-    rpc     fake_agent --version 25 --answer-rpc 1
-    lobby   fake_agent --version 25 --game-state 20
-    noself  fake_agent --version 25 --no-self 1
-    zero    fake_agent --version 25 --zero-frame 1
-    own0    fake_agent --version 25 --own-index 0
-    unresolved  fake_agent --version 25 --unresolved-self 1 (native b814645 or later):
+    rows    fake_agent --version 26
+    rpc     fake_agent --version 26 --answer-rpc 1
+    lobby   fake_agent --version 26 --game-state 20
+    noself  fake_agent --version 26 --no-self 1
+    zero    fake_agent --version 26 --zero-frame 1
+    own0    fake_agent --version 26 --own-index 0
+    unresolved  fake_agent --version 26 --unresolved-self 1 (native b814645 or later):
                 the agent's unresolved-entity case, a valid player with tile -1. The check
                 refuses any other frame instead of passing on it, --unresolved-self 2 included.
+
+The agent must publish protocol 26, the one this framework and its host bind: a v26 host refuses
+any other version at attach. "v25" in the file name is the wire version that added this surface.
 
 Exits non-zero on any mismatch. Developer tooling: pytest does not collect it.
 """

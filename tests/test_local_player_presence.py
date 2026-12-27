@@ -2,10 +2,11 @@
 
 These frames are brief or need a failure to reach on a live client, so the bytes are the proof.
 A frame holds a player only when ``gameState == 30 and ownIndex >= 0``; the offsets are spelled
-out here so a wrong entry in ``layout`` cannot agree with itself. Both agent shapes are covered,
-because an older v25 agent can still be attached: before NXTLibrary #58 (3c4db5e) the self block
-is zeroed and a never-published frame is all zeros; from it on, ``serverIndex`` and the server tile
-read -1 and a never-published frame has ``ownIndex`` -1.
+out here so a wrong entry in ``layout`` cannot agree with itself. Two reset shapes are covered. A
+current agent publishes ``serverIndex`` and the server tile as -1, and a never-published frame has
+``ownIndex`` -1. A v25 agent from before NXTLibrary #58 (3c4db5e) zeroed the self block, and its
+never-published frame was all zeros. A v26 host refuses that agent, so its shape is kept only to
+prove that ``valid`` needs both halves of the test.
 """
 import importlib.util
 import struct
@@ -44,10 +45,10 @@ def _frame(state, own_index):
 def _pack_self(buf, *, server_index, tile, combat=0, moving=0, following=0, animation=0, stance=0,
                target=(0, 0), member=0, spot_anim=0, orientation=FACING_UNKNOWN, skills=(),
                run=(0, 0), server_tile=(0, 0, 0)):
-    """Lay out the 568-byte self block at its v25 offsets."""
-    struct.pack_into("<iihhbBhiihbBiH", buf, SELF, server_index, combat, tile[0], tile[1], tile[2],
-                     moving, following, animation, stance, target[0], target[1], member,
-                     spot_anim, orientation)
+    """Lay out the 568-byte self block at its v26 offsets (orientation +14, following i32 +32)."""
+    struct.pack_into("<iihhbBHiihbBii", buf, SELF, server_index, combat, tile[0], tile[1],
+                     tile[2], moving, orientation, animation, stance, target[0], target[1],
+                     member, spot_anim, following)
     struct.pack_into("<I", buf, SELF + 36, len(skills))
     for i, skill in enumerate(skills):
         struct.pack_into("<iiii", buf, SELF + 40 + i * 16, *skill)

@@ -52,6 +52,17 @@ def _player_name(b: bytes, o: int) -> str:
     return raw[:end if end >= 0 else L.PLAYER_NAME_CAP - 1].decode("utf-8", "replace")
 
 
+def _following_type(flags: int, index: int) -> str | None:
+    """v26: what a row's following index names, from its two kind bits. The agent sets exactly
+    one of them when the index is not -1. Anything else (an index of -1, neither bit, both bits)
+    is ``None``, so a kind is never reported for an entity that follows nothing."""
+    is_npc = bool(flags & L.FLAG_FOLLOWING_NPC)
+    is_player = bool(flags & L.FLAG_FOLLOWING_PLAYER)
+    if index == L.NOT_FOLLOWING or is_npc == is_player:
+        return None
+    return T.FOLLOWING_NPC if is_npc else T.FOLLOWING_PLAYER
+
+
 def _u64(b: bytes, o: int) -> int:
     return struct.unpack_from("<Q", b, o)[0]
 
@@ -132,7 +143,7 @@ class SnapshotView:
             tile_y=_i16(b, base + L.LP_TILE_Y),
             plane=_i8(b, base + L.LP_PLANE),
             moving=bool(_u8(b, base + L.LP_FLAGS) & L.FLAG_MOVING),
-            following_index=_i16(b, base + L.LP_FOLLOWING_INDEX),
+            following_index=_i32(b, base + L.LP_FOLLOWING_INDEX),
             animation_id=_i32(b, base + L.LP_ANIMATION_ID),
             stance_id=_i32(b, base + L.LP_STANCE_ID),
             target_index=_i16(b, base + L.LP_TARGET_INDEX),
@@ -146,6 +157,8 @@ class SnapshotView:
             server_tile_x=_i16(b, base + L.LP_SERVER_TILE_X),
             server_tile_y=_i16(b, base + L.LP_SERVER_TILE_Y),
             server_plane=_i8(b, base + L.LP_SERVER_PLANE),
+            following_type=_following_type(_u8(b, base + L.LP_FLAGS),
+                                           _i32(b, base + L.LP_FOLLOWING_INDEX)),
             valid=True,
         )
 
@@ -177,12 +190,14 @@ class SnapshotView:
                 _i32(b, o + L.NPC_SERVER_INDEX), _i32(b, o + L.NPC_TYPE_ID),
                 _i16(b, o + L.NPC_TILE_X), _i16(b, o + L.NPC_TILE_Y),
                 _i8(b, o + L.NPC_PLANE), bool(_u8(b, o + L.NPC_FLAGS) & L.FLAG_MOVING),
-                _i16(b, o + L.NPC_FOLLOWING_INDEX), _i32(b, o + L.NPC_ANIMATION_ID),
+                _i32(b, o + L.NPC_FOLLOWING_INDEX), _i32(b, o + L.NPC_ANIMATION_ID),
                 _i32(b, o + L.NPC_STANCE_ID), _i32(b, o + L.NPC_HP),
                 _i32(b, o + L.NPC_MAX_HP), _i32(b, o + L.NPC_SPOT_ANIM_ID),
                 self._facing(o + L.NPC_ORIENTATION),
                 active_type_id=_i32(b, o + L.NPC_ACTIVE_TYPE_ID),
                 combat_level=_i32(b, o + L.NPC_COMBAT_LEVEL),
+                following_type=_following_type(_u8(b, o + L.NPC_FLAGS),
+                                               _i32(b, o + L.NPC_FOLLOWING_INDEX)),
             ))
         return out
 
@@ -196,7 +211,7 @@ class SnapshotView:
                 _i32(b, o + L.PL_SERVER_INDEX), _i16(b, o + L.PL_TILE_X),
                 _i16(b, o + L.PL_TILE_Y), _i8(b, o + L.PL_PLANE),
                 bool(_u8(b, o + L.PL_FLAGS) & L.FLAG_MOVING),
-                _i16(b, o + L.PL_FOLLOWING_INDEX), _i32(b, o + L.PL_ANIMATION_ID),
+                _i32(b, o + L.PL_FOLLOWING_INDEX), _i32(b, o + L.PL_ANIMATION_ID),
                 _i32(b, o + L.PL_STANCE_ID), _i32(b, o + L.PL_COMBAT_LEVEL),
                 _i32(b, o + L.PL_SPOT_ANIM_ID),
                 self._facing(o + L.PL_ORIENTATION),
@@ -205,6 +220,8 @@ class SnapshotView:
                 server_tile_x=_i16(b, o + L.PL_SERVER_TILE_X),
                 server_tile_y=_i16(b, o + L.PL_SERVER_TILE_Y),
                 server_plane=_i8(b, o + L.PL_SERVER_PLANE),
+                following_type=_following_type(_u8(b, o + L.PL_FLAGS),
+                                               _i32(b, o + L.PL_FOLLOWING_INDEX)),
             ))
         return out
 
