@@ -132,7 +132,7 @@ LP_FLAGS = 13            # u8 (bit 0 = moving)
 LP_FOLLOWING_INDEX = 14  # i16
 LP_ANIMATION_ID = 16     # i32
 LP_STANCE_ID = 20        # i32
-LP_TARGET_INDEX = 24     # i16
+LP_TARGET_INDEX = 24     # i16, read unsigned (0xFFFF = -1, none)
 LP_TARGET_TYPE = 26      # i8
 LP_IS_MEMBER = 27        # u8
 LP_SPOT_ANIM_ID = 28     # i32
@@ -243,9 +243,9 @@ GI_PLANE = 12            # i8
 PRJ_ID = 0               # i32
 PRJ_START_CYCLE = 4      # i32
 PRJ_END_CYCLE = 8        # i32
-PRJ_SOURCE_INDEX = 12    # i16 (-1 = tile-anchored)
+PRJ_SOURCE_INDEX = 12    # i16, read unsigned (0xFFFF = -1, tile-anchored)
 PRJ_SOURCE_TYPE = 14     # i16
-PRJ_TARGET_INDEX = 16    # i16 (-1 = tile target)
+PRJ_TARGET_INDEX = 16    # i16, read unsigned (0xFFFF = -1, tile target)
 PRJ_TARGET_TYPE = 18     # i16
 PRJ_START_TILE_X = 20    # i16
 PRJ_START_TILE_Y = 22    # i16

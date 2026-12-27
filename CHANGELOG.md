@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: entity server indices above 32767 read as negative (no protocol or host change).**
+  `LocalPlayer.target_index` and `Projectile.source_index` / `target_index` took the agent's 16-bit
+  field as signed, so an NPC at index 37244 came back as -28292 and `LocalCombat.target()` gave
+  `UnresolvedTarget` for it. They are now read unsigned, and -1 still means none.
+
 ## 1.2.0 — 2026-12-26
 
 - **`WalkResult.reason`: why a walk ended** (native-scripting-host `bwu_walk_reason`; detected

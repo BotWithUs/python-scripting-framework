@@ -18,6 +18,8 @@ from . import layout as L
 from ..api import snapshot_types as T
 from ..api.orientation import WireOrientationDecoder
 
+_NO_ENTITY_WIRE = 0xFFFF   # the producer's -1 in a 16-bit entity index field, read unsigned
+
 
 def _i8(b: bytes, o: int) -> int:
     return struct.unpack_from("<b", b, o)[0]
@@ -33,6 +35,14 @@ def _i16(b: bytes, o: int) -> int:
 
 def _u16(b: bytes, o: int) -> int:
     return struct.unpack_from("<H", b, o)[0]
+
+
+def _entity_index(b: bytes, o: int) -> int:
+    """A 16-bit entity server index. Indices run past 32767, so it is read unsigned: read as
+    signed, 37244 comes back as -28292 and matches no row's ``server_index``. The producer's
+    -1 (``_NO_ENTITY_WIRE``) stays -1."""
+    raw = _u16(b, o)
+    return -1 if raw == _NO_ENTITY_WIRE else raw
 
 
 def _i32(b: bytes, o: int) -> int:
@@ -135,7 +145,7 @@ class SnapshotView:
             following_index=_i16(b, base + L.LP_FOLLOWING_INDEX),
             animation_id=_i32(b, base + L.LP_ANIMATION_ID),
             stance_id=_i32(b, base + L.LP_STANCE_ID),
-            target_index=_i16(b, base + L.LP_TARGET_INDEX),
+            target_index=_entity_index(b, base + L.LP_TARGET_INDEX),
             target_type=_i8(b, base + L.LP_TARGET_TYPE),
             is_member=bool(_u8(b, base + L.LP_IS_MEMBER)),
             spot_anim_id=_i32(b, base + L.LP_SPOT_ANIM_ID),
@@ -244,8 +254,8 @@ class SnapshotView:
             o = L.SNAP_PROJECTILES + i * L.SZ_PROJECTILE_ENTRY
             out.append(T.Projectile(
                 _i32(b, o + L.PRJ_ID), _i32(b, o + L.PRJ_START_CYCLE),
-                _i32(b, o + L.PRJ_END_CYCLE), _i16(b, o + L.PRJ_SOURCE_INDEX),
-                _i16(b, o + L.PRJ_SOURCE_TYPE), _i16(b, o + L.PRJ_TARGET_INDEX),
+                _i32(b, o + L.PRJ_END_CYCLE), _entity_index(b, o + L.PRJ_SOURCE_INDEX),
+                _i16(b, o + L.PRJ_SOURCE_TYPE), _entity_index(b, o + L.PRJ_TARGET_INDEX),
                 _i16(b, o + L.PRJ_TARGET_TYPE), _i16(b, o + L.PRJ_START_TILE_X),
                 _i16(b, o + L.PRJ_START_TILE_Y), _i16(b, o + L.PRJ_END_TILE_X),
                 _i16(b, o + L.PRJ_END_TILE_Y), _i8(b, o + L.PRJ_PLANE),
